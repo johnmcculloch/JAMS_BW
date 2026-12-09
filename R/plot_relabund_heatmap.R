@@ -94,6 +94,18 @@
 
 #' @param numthreads Numeric value setting the number of threads to use for any multi-threaded process within this function. The default is 1.
 
+#' @param stats_method String choosing the statistics for comparative and PA heatmaps. "JAMS" (the default) uses the Mann-Whitney-Wilcoxon U-test for two classes, ANOVA for more than two classes or a continuous compareby, and Fisher's exact test for hmtype = "PA". "maaslin3" uses MaAsLin 3 instead (optional Bioconductor package maaslin3, R 4.4 or later), on unrounded relative abundance with MaAsLin 3's own feature filters switched off, so filtration remains exclusively that of applyfilters, featcutoff and GenomeCompletenessCutoff. Two classes are tested with the abundance model, and l2fc becomes the MaAsLin 3 coefficient with the usual JAMS sign (positive means higher in the alphabetically first class); more than two classes use MaAsLin 3's group test (one p-value per feature, no l2fc, as with ANOVA); a continuous compareby is entered as a slope per unit, for which minl2fc and maxl2fc are stood down unless passed explicitly (as they are when maaslin_model is "prevalence" or "joint", whose coefficient is not a log2 fold change of abundance); a subset MaAsLin 3 cannot fit gets an explanatory page and the remaining subsets carry on; hmtype = "PA" uses the prevalence model unless maaslin_model says otherwise, with threshPA passed on as MaAsLin 3's zero_threshold. Cannot be combined with assay_for_matrix = "GeneCounts" or a normalization other than "relabund". Ignored, with a warning, for exploratory heatmaps. A feature whose MaAsLin 3 fit carries a warning or error, and which MaAsLin 3 therefore leaves out of its own FDR correction (no q-value), is treated the same way here: its raw p-value is kept, but it gets NA adjusted p-values and is not counted in the denominator, it is marked in the column maaslin_fit_flagged, and it is never called significant. In the heatmap such features are ranked after every unflagged feature and never selected by showonlypbelow. See run_maaslin3 for how JAMS runs MaAsLin 3.
+
+#' @param adjust_for Optional vector of metadata variable names entered as fixed-effect covariates in the MaAsLin 3 model. Only used when stats_method = "maaslin3". A covariate is continuous if its values can be read as numbers, take more than two distinct values and phenolabels does not declare it otherwise. Samples with class_to_ignore in a covariate are dropped up front; samples with a missing value are left out of the model and counted in the log. Default is NULL.
+
+#' @param adjust_for_sequencing_depth Requires a logical value. Only used when stats_method = "maaslin3". If TRUE (the default), log10 of metadata(ExpObj)$TotalBasesSequenced is added to the MaAsLin 3 model as a covariate, as the MaAsLin 3 authors recommend (reads rather than bases for JAMS16 amplicon objects).
+
+#' @param maaslin_model String naming the MaAsLin 3 model whose p-value ranks and filters the heatmap: "abundance" (the default for comparative heatmaps), "prevalence" (the default for hmtype = "PA"), or "joint". All three are always kept in the statistics returned by returnstats. Only used when stats_method = "maaslin3".
+
+#' @param maaslin_args Named list of further arguments for maaslin3::maaslin3(), for example list(median_comparison_abundance = FALSE), plus the JAMS setting seed (default 2138). Arguments that filter features, set the model terms or set the normalization are refused with a warning. Only used when stats_method = "maaslin3". Default is list().
+
+#' @param maaslin_output_dir If NULL (the default), MaAsLin 3 writes to a temporary folder which is deleted afterwards. Otherwise its output files for each heatmap's comparison are kept in a sub-folder of this folder. Only used when stats_method = "maaslin3".
+
 #' @param statsonlog Requires a logical value. If set to TRUE, sample statistics will be calculated on a log2 transformed relative abundance table. Default is FALSE, meaning statistics (p-values or variance) will be calculated on relative abundance values in PPM. See also hmtype.
 
 #' @param ignoreunclassified Requires a logical value. If set to TRUE, for taxonomical SummarizedExperiment objects, the feature "LKT__Unclassified" will be omitted from being shown. In the case of non-taxonomical SummarizedExperiment objects, the completely unannotated features will be omitted. For example, for an ECNumber SummarizedExperiment object, genes **without** an Enzyme Commission Number annotation (feature "EC_none") will not be shown. Statistics are, however, computed taking the completely unclassifed feature into account, so p-values will not change.
@@ -106,7 +118,7 @@
 
 #' @export
 
-plot_relabund_heatmap <- function(ExpObj = NULL, glomby = NULL, hmtype = "exploratory", samplesToKeep = NULL, featuresToKeep = NULL, only_allow_CSBs = FALSE, subsetby = NULL, compareby = NULL, dichotomize_continuous_compareby_threshold = NULL, wilcox_paired_by = NULL, invertbinaryorder = FALSE, hmasPA = FALSE, threshPA = 0, ntop = NULL, splitcolsby = NULL, cluster_column_slices = TRUE, column_split_group_order = NULL, ordercolsby = NULL, cluster_samples_per_heatmap = TRUE, cluster_features_per_heatmap = TRUE, colcategories = NULL, textby = NULL, label_samples = TRUE, cluster_rows = TRUE, row_order = NULL, max_rows_in_heatmap = 50, applyfilters = "light", featcutoff = NULL, GenomeCompletenessCutoff = NULL, discard_SDoverMean_below = NULL, maxl2fc = NULL, minl2fc = 1, fun_for_l2fc = "geom_mean", adj_pval_for_threshold = FALSE, showonlypbelow = NULL, showpval = TRUE, showroundedpval = TRUE, showl2fc = TRUE, showGram = FALSE, showPhylum = FALSE, show_GenomeCompleteness = TRUE, use_checkM2_style_GenomeCompleteness = TRUE, addtit = NULL, assay_for_matrix = "BaseCounts", normalization = "relabund", asPPM = TRUE, PPM_normalize_to_bases_sequenced = TRUE, scaled = FALSE, cdict = NULL, maxnumheatmaps = NULL, numthreads = 1, statsonlog = FALSE, ignoreunclassified = TRUE, returnstats = FALSE, class_to_ignore = "N_A", no_underscores = FALSE, ...){
+plot_relabund_heatmap <- function(ExpObj = NULL, glomby = NULL, hmtype = "exploratory", samplesToKeep = NULL, featuresToKeep = NULL, only_allow_CSBs = FALSE, subsetby = NULL, compareby = NULL, dichotomize_continuous_compareby_threshold = NULL, wilcox_paired_by = NULL, invertbinaryorder = FALSE, hmasPA = FALSE, threshPA = 0, ntop = NULL, splitcolsby = NULL, cluster_column_slices = TRUE, column_split_group_order = NULL, ordercolsby = NULL, cluster_samples_per_heatmap = TRUE, cluster_features_per_heatmap = TRUE, colcategories = NULL, textby = NULL, label_samples = TRUE, cluster_rows = TRUE, row_order = NULL, max_rows_in_heatmap = 50, applyfilters = "light", featcutoff = NULL, GenomeCompletenessCutoff = NULL, discard_SDoverMean_below = NULL, maxl2fc = NULL, minl2fc = 1, fun_for_l2fc = "geom_mean", adj_pval_for_threshold = FALSE, showonlypbelow = NULL, showpval = TRUE, showroundedpval = TRUE, showl2fc = TRUE, showGram = FALSE, showPhylum = FALSE, show_GenomeCompleteness = TRUE, use_checkM2_style_GenomeCompleteness = TRUE, addtit = NULL, assay_for_matrix = "BaseCounts", normalization = "relabund", asPPM = TRUE, PPM_normalize_to_bases_sequenced = TRUE, scaled = FALSE, cdict = NULL, maxnumheatmaps = NULL, numthreads = 1, stats_method = "JAMS", adjust_for = NULL, adjust_for_sequencing_depth = TRUE, maaslin_model = "abundance", maaslin_args = list(), maaslin_output_dir = NULL, statsonlog = FALSE, ignoreunclassified = TRUE, returnstats = FALSE, class_to_ignore = "N_A", no_underscores = FALSE, ...){
 
     #Account for JAMS2 spaces
     taxonomic_spaces <- c("LKT", "Contig_LKT", "ConsolidatedGenomeBin", "MB2bin", "16S")
@@ -115,6 +127,33 @@ plot_relabund_heatmap <- function(ExpObj = NULL, glomby = NULL, hmtype = "explor
     threshold_for_double_plot <- 7
 
     secondaryheatmap <- "none"
+
+    #### Page handling: why a heatmap PDF used to start with a blank page ####
+    #A freshly opened device (pdf(...)) has no page yet. ComplexHeatmap measures text while it builds
+    #Heatmap() and HeatmapAnnotation() objects, and resolving row_order()/column_order() before drawing
+    #lays the heatmap out; both are grid unit conversions, and the first grid operation on a fresh device
+    #makes grid start page 1. draw() then called grid.newpage() as it does by default, which started
+    #page 2 and left page 1 empty. Later heatmaps were unaffected because the device was no longer fresh.
+    #The cure is to open the page ourselves BEFORE any heatmap object is built, and draw onto it with
+    #newpage = FALSE. page_unused records that a page has been opened and nothing drawn on it yet, so
+    #that whatever comes next (a heatmap, or a text page) uses it instead of starting another.
+    page_unused <- FALSE
+    ensure_page <- function(){
+        if (!page_unused){
+            grid.newpage()
+            page_unused <<- TRUE
+        }
+        invisible(NULL)
+    }
+    text_page <- function(lines = NULL, base_size = 10){
+        if (page_unused){
+            page_unused <<- FALSE
+        } else {
+            grid.newpage()
+        }
+        grid.table(lines, rows = NULL, cols = NULL, theme = ttheme_default(base_size = base_size))
+        invisible(NULL)
+    }
 
     #Passing compareby IS asking for a comparison. hmtype = "exploratory" is the default, so
     #without this, supplying compareby and forgetting to also set hmtype silently produced a
@@ -152,9 +191,87 @@ plot_relabund_heatmap <- function(ExpObj = NULL, glomby = NULL, hmtype = "explor
         }
     }
 
+    #### Which statistics engine (same vocabulary and rules as plot_volcano) ####
+    #Missingness is recorded before any argument is reassigned, since missing() turns FALSE after assignment.
+    adjust_depth_given <- !missing(adjust_for_sequencing_depth)
+    maaslin_model_given <- !missing(maaslin_model)
+    minl2fc_given <- !missing(minl2fc)
+    maxl2fc_given <- !missing(maxl2fc)
+    stats_method <- as.character(stats_method)[1]
+    if (is.na(stats_method) || !(tolower(stats_method) %in% c("jams", "maaslin3"))){
+        stop("stats_method must be \"JAMS\" (the default: Mann-Whitney-Wilcoxon, ANOVA or Fisher's exact test) or \"maaslin3\".")
+    }
+    use_maaslin <- (tolower(stats_method) == "maaslin3")
+    if (use_maaslin && (!(length(maaslin_model) == 1) || !(maaslin_model %in% c("abundance", "prevalence", "joint")))){
+        stop("maaslin_model must be \"abundance\", \"prevalence\" or \"joint\".")
+    }
+    if (is.null(maaslin_args)){
+        maaslin_args <- list()
+    }
+    if (use_maaslin && !is.list(maaslin_args)){
+        stop("maaslin_args must be a named list, for example list(median_comparison_abundance = FALSE).")
+    }
+    adjust_for <- unique(as.character(adjust_for))
+    adjust_for_sequencing_depth <- !isFALSE(suppressWarnings(as.logical(adjust_for_sequencing_depth))[1])
+    if (use_maaslin && !(hmtype %in% c("comparative", "PA"))){
+        flog.warn("stats_method = \"maaslin3\" only applies to comparative and PA heatmaps, which need a compareby. An exploratory heatmap ranks features by variance, so it is being ignored.")
+        use_maaslin <- FALSE
+    }
+    if (!use_maaslin){
+        inert_maaslin <- character(0)
+        if (length(adjust_for) > 0){
+            inert_maaslin <- c(inert_maaslin, "adjust_for")
+        }
+        if (length(maaslin_args) > 0){
+            inert_maaslin <- c(inert_maaslin, "maaslin_args")
+        }
+        if (!is.null(maaslin_output_dir)){
+            inert_maaslin <- c(inert_maaslin, "maaslin_output_dir")
+        }
+        if (maaslin_model_given){
+            inert_maaslin <- c(inert_maaslin, "maaslin_model")
+        }
+        if (adjust_depth_given){
+            inert_maaslin <- c(inert_maaslin, "adjust_for_sequencing_depth")
+        }
+        if (length(inert_maaslin) > 0){
+            flog.warn(paste0("plot_relabund_heatmap: ", paste0(inert_maaslin, collapse = ", "), " only apply when stats_method = \"maaslin3\" on a comparative or PA heatmap, and are being IGNORED."))
+        }
+        adjust_for <- character(0)
+    } else {
+        if (!requireNamespace("maaslin3", quietly = TRUE)){
+            stop("stats_method = \"maaslin3\" was requested, but the maaslin3 package is not installed. It is an optional JAMS dependency from Bioconductor and needs R 4.4 or later: install it with BiocManager::install(\"maaslin3\"), or use stats_method = \"JAMS\" (the default).")
+        }
+        if (assay_for_matrix != "BaseCounts"){
+            stop("stats_method = \"maaslin3\" cannot be combined with assay_for_matrix = \"GeneCounts\", which counts genes rather than measuring abundance. Use assay_for_matrix = \"BaseCounts\" (the default).")
+        }
+        if (!identical(normalization, "relabund")){
+            stop("stats_method = \"maaslin3\" needs normalization = \"relabund\" (the default). MaAsLin 3 applies its own log transform to relative abundances and models presence and absence separately, which needs zeros to mean absent.")
+        }
+        absent_cov <- setdiff(adjust_for, colnames(colData(ExpObj)))
+        if (length(absent_cov) > 0){
+            stop(paste0("adjust_for names variable(s) not present in the metadata: ", paste0(absent_cov, collapse = ", "), "."))
+        }
+        clash <- intersect(adjust_for, c(compareby, wilcox_paired_by))
+        if (length(clash) > 0){
+            stop(paste0("adjust_for cannot contain the comparison variable or the pairing variable (", paste0(clash, collapse = ", "), ")."))
+        }
+        if ((hmtype == "PA") && !maaslin_model_given){
+            maaslin_model <- "prevalence"
+            flog.info("hmtype = \"PA\" under stats_method = \"maaslin3\": the heatmap is ranked by MaAsLin 3's prevalence (presence/absence) model, the counterpart of Fisher's exact test. Pass maaslin_model to choose another.")
+        }
+        #threshPA is the JAMS presence threshold (present if >= threshPA PPM). MaAsLin 3 counts a value as
+        #absent if it is <= zero_threshold; the input is in PPM, so the same number carries over, the only
+        #difference being a value exactly at the threshold.
+        if ((threshPA != 0) && !("zero_threshold" %in% names(maaslin_args))){
+            maaslin_args$zero_threshold <- threshPA
+            flog.info(paste0("threshPA = ", threshPA, " is passed to MaAsLin 3 as zero_threshold: values at or below ", threshPA, " PPM count as absent in both of its models."))
+        }
+    }
+
     #Fix metadata classes and remove classes to ignore, if present
     if (hmtype %in% c("comparative", "PA")){
-        variables_to_fix <- c(compareby, subsetby, ordercolsby)
+        variables_to_fix <- c(compareby, subsetby, ordercolsby, adjust_for)
     } else {
         variables_to_fix <- c(subsetby, ordercolsby)
     }
@@ -168,6 +285,14 @@ plot_relabund_heatmap <- function(ExpObj = NULL, glomby = NULL, hmtype = "explor
     } else {
         analysisname <- analysis
     }
+
+    #Sequencing depth for MaAsLin 3's depth covariate, read once from the vetted object
+    depth_vec <- NULL
+    if (use_maaslin && adjust_for_sequencing_depth){
+        depth_vec <- get_sequencing_depth(SEobj = obj)
+    }
+    #Set below if compareby is continuous and used as is, in which case MaAsLin 3 fits a slope
+    maaslin_continuous <- FALSE
 
     ####################################################################
     #### Continuous compareby: dichotomize into High/Low            ####
@@ -217,6 +342,10 @@ plot_relabund_heatmap <- function(ExpObj = NULL, glomby = NULL, hmtype = "explor
                 #stripping the prefix straight after (see compareby_as_categories below).
                 compareby_as_categories <- TRUE
                 flog.info(paste0("Comparison variable \"", compareby, "\" holds numbers, but dichotomize_continuous_compareby_threshold = FALSE, so each of its ", cb_n_distinct, " distinct values will be treated as a separate category (Mann-Whitney-Wilcoxon if there are two, ANOVA if there are more). Bear in mind that such classes are ordered as text, so 0, 14, 7."))
+
+            } else if (cb_is_continuous && is.null(dichot_spec) && use_maaslin){
+                maaslin_continuous <- TRUE
+                flog.info(paste0("Comparison variable \"", compareby, "\" holds continuous data (", cb_n_distinct, " distinct numeric values). MaAsLin 3 will fit each feature against it as a slope per unit, and the heatmap is ranked by that slope's p-value. To compare High against Low groups instead, set dichotomize_continuous_compareby_threshold; to treat the distinct numeric values as categories, set it to FALSE."))
 
             } else if (cb_is_continuous && is.null(dichot_spec)){
                 #Legacy behaviour, unchanged.
@@ -387,6 +516,21 @@ plot_relabund_heatmap <- function(ExpObj = NULL, glomby = NULL, hmtype = "explor
         minl2fc <- NULL
         maxl2fc <- NULL
     }
+    #Under MaAsLin 3 a continuous compareby gives a slope per unit (per year, per mg/dl...), for which the
+    #default minl2fc of 1 has no meaning; as in plot_volcano's association mode, an explicit value is honoured.
+    #Likewise for a comparative heatmap reported on MaAsLin 3's prevalence or joint model: the coefficient
+    #there is in log-odds, or is the abundance coefficient of a feature that may only be significant through
+    #its prevalence (and so have none), and a log2 threshold would silently drop such features.
+    maaslin_nonabundance <- use_maaslin && (hmtype == "comparative") && (maaslin_model != "abundance")
+    if (maaslin_continuous || maaslin_nonabundance){
+        if (!minl2fc_given && !is.null(minl2fc)){
+            flog.info(paste0("MaAsLin 3 ", if (maaslin_continuous) paste0("with continuous compareby \"", compareby, "\": the effect size is a slope per unit") else paste0("reported on the ", maaslin_model, " model: the coefficient is not a log2 fold change of abundance"), ", so the default minl2fc = ", minl2fc, " is stood down. Pass minl2fc explicitly to filter on the coefficient."))
+            minl2fc <- NULL
+        }
+        if (!maxl2fc_given){
+            maxl2fc <- NULL
+        }
+    }
     presetlist$minl2fc <- minl2fc
     presetlist$maxl2fc <- maxl2fc
 
@@ -478,10 +622,16 @@ plot_relabund_heatmap <- function(ExpObj = NULL, glomby = NULL, hmtype = "explor
     #subset by metadata column
     hmtype_master <- hmtype
     ntop_master <- ntop
+    #minl2fc / maxl2fc can be relaxed within a subset when too few features pass them; that relaxation
+    #used to persist into every later subset, so they are reset per subset like hmtype and ntop.
+    minl2fc_master <- presetlist$minl2fc
+    maxl2fc_master <- presetlist$maxl2fc
     for (sp in 1:length(subset_points)){
         #Reset heatmap type and ntop per subset so a coercion in one subset does not leak into the next
         hmtype <- hmtype_master
         ntop <- ntop_master
+        presetlist$minl2fc <- minl2fc_master
+        presetlist$maxl2fc <- maxl2fc_master
         if (!(is.null(subsetby))){
             samplesToKeep_sp <- subset_list[[subset_points[sp]]]
             flog.info(paste("Plotting within", subset_points[sp]))
@@ -566,17 +716,44 @@ plot_relabund_heatmap <- function(ExpObj = NULL, glomby = NULL, hmtype = "explor
                 countmat <- as.matrix(assays(currobj)[["GeneCounts"]])
             }
 
+            #MaAsLin 3 is given the same features and samples, but unrounded: the PPM assay is rounded to
+            #whole PPM, which turns real sub-0.5 PPM signal into zeros that its prevalence model would read
+            #as absences. The heatmap cells themselves are still drawn from the PPM assay, as always.
+            countmat_maaslin <- NULL
+            maaslin_info <- NULL
+            if (use_maaslin && (hmtype != "exploratory")){
+                countmat_maaslin <- get_unrounded_PPM_matrix(SEobj = currobj, PPM_normalize_to_bases_sequenced = PPM_normalize_to_bases_sequenced)[rownames(countmat), colnames(countmat), drop = FALSE]
+            }
+
             if (ignoreunclassified == TRUE){
                dunno <- c(paste(analysis, "none", sep = "_"), "LKT__d__Unclassified", "LKT__Unclassified", "hypothetical protein", "putative protein")
                rowsToKeep <- which(!(rownames(countmat) %in% dunno))
                countmat <- countmat[rowsToKeep, ]
+               if (!is.null(countmat_maaslin)){
+                   countmat_maaslin <- countmat_maaslin[rownames(countmat), , drop = FALSE]
+               }
             }
 
             #Rename rows to include description if not taxonomic data or MetaCyc which has enormous descriptions
             if (!analysis %in% c(taxonomic_spaces, "Product")){
                 feattable <- rowData(currobj)
                 feattable$Feature <- paste(feattable$Accession, feattable$Description, sep = "-")
+                rownames_before_description <- rownames(countmat)
                 rownames(countmat) <- feattable$Feature[match(rownames(countmat), feattable$Accession)]
+                #MaAsLin 3 results are matched back by name, so names must be present and unique. An unmatched
+                #accession keeps its own name, and duplicates (two accessions sharing a description) get a suffix.
+                if (!is.null(countmat_maaslin)){
+                    newnames <- rownames(countmat)
+                    if (any(is.na(newnames)) || anyDuplicated(newnames)){
+                        newnames[is.na(newnames)] <- rownames_before_description[is.na(newnames)]
+                        if (anyDuplicated(newnames)){
+                            flog.warn(paste0(sum(duplicated(newnames)), " feature name(s) would be duplicated once the Description is appended to the Accession. They are being made unique with a numeric suffix."))
+                            newnames <- make.unique(newnames, sep = "_")
+                        }
+                        rownames(countmat) <- newnames
+                    }
+                    rownames(countmat_maaslin) <- newnames
+                }
                 #Paste descriptions to row_order vector if not LKT space.
                 if (!is.null(row_order)){
                     row_order <- row_order[row_order %in% rownames(feattable)]
@@ -631,6 +808,7 @@ plot_relabund_heatmap <- function(ExpObj = NULL, glomby = NULL, hmtype = "explor
                 if (all(c(cluster_rows, (any(!(c(cluster_samples_per_heatmap, cluster_features_per_heatmap))))))){
                     flog.info("Clustering samples and features using entire matrix to obtain sample and feature order for all heatmaps.")
                     #create a heatmap from the entire count matrix for getting column order.
+                    ensure_page()
                     htfull <- suppressMessages(Heatmap(countmat2, name = "FullHM", column_title = "FullHM", column_names_gp = gpar(fontsize = 1), cluster_rows = TRUE, show_row_dend = FALSE, row_names_side = "left", row_names_gp = gpar(fontsize = 1, col = "black"), use_raster = TRUE))
 
                     fullheatmap_column_order <- suppressWarnings(column_order(htfull))
@@ -668,14 +846,25 @@ plot_relabund_heatmap <- function(ExpObj = NULL, glomby = NULL, hmtype = "explor
                 statmsg <- stattype
 
             } else {
-                if (!is.null(wilcox_paired_by)){
-                    flog.info(paste("Will attempt to pair samples by", wilcox_paired_by, "for Mann-Whitney-Wilcoxon test"))
-                }
-                classesdf <- make_classes_df(curr_pt = colData(currobj), compareby = compareby, wilcox_paired_by = wilcox_paired_by)
+                if (use_maaslin){
+                    #A random intercept needs no one-sample-per-class pairing, so make_classes_df's pairing
+                    #(which exists for the signed-rank test) is bypassed and the grouping column added directly.
+                    classesdf <- make_classes_df(curr_pt = colData(currobj), compareby = compareby, wilcox_paired_by = NULL)
+                    if (!is.null(wilcox_paired_by)){
+                        classesdf$wilcox_pairs <- as.character(colData(currobj)[rownames(classesdf), wilcox_paired_by])
+                        flog.info(paste0("MaAsLin 3 will carry a random intercept for each value of ", wilcox_paired_by, " (MaAsLin 3 has no paired test as such)."))
+                    }
+                    discretenames <- sort(unique(classesdf$cl))
+                } else {
+                    if (!is.null(wilcox_paired_by)){
+                        flog.info(paste("Will attempt to pair samples by", wilcox_paired_by, "for Mann-Whitney-Wilcoxon test"))
+                    }
+                    classesdf <- make_classes_df(curr_pt = colData(currobj), compareby = compareby, wilcox_paired_by = wilcox_paired_by)
 
-                discretenames <- sort(unique(classesdf$cl))
-                if ("wilcox_pairs" %in% colnames(classesdf)){
-                    flog.info(paste("Mann-Whitney-Wilcoxon test between", discretenames[1], "and", discretenames[2], "will be paired by", wilcox_paired_by))
+                    discretenames <- sort(unique(classesdf$cl))
+                    if ("wilcox_pairs" %in% colnames(classesdf)){
+                        flog.info(paste("Mann-Whitney-Wilcoxon test between", discretenames[1], "and", discretenames[2], "will be paired by", wilcox_paired_by))
+                    }
                 }
 
                 #dichotomize_continuous_compareby_threshold = FALSE: stop calculate_matrix_stats from
@@ -685,7 +874,46 @@ plot_relabund_heatmap <- function(ExpObj = NULL, glomby = NULL, hmtype = "explor
                     classesdf$cl <- paste0("JAMSclass_", as.character(classesdf$cl))
                 }
 
-                matstats <- calculate_matrix_stats(countmatrix = countmat, uselog = FALSE, statsonlog = statsonlog, stattype = stattype, classesdf = classesdf, invertbinaryorder = invertbinaryorder, numthreads = numthreads, threshPA = threshPA, fun_for_l2fc = fun_for_l2fc)
+                if (use_maaslin){
+                    covdf <- NULL
+                    if (length(adjust_for) > 0){
+                        covdf <- data.frame(row.names = rownames(classesdf))
+                        for (cv in adjust_for){
+                            covdf[[cv]] <- as.character(colData(currobj)[rownames(classesdf), cv])
+                        }
+                    }
+                    maaslin_dir_here <- NULL
+                    if (!is.null(maaslin_output_dir)){
+                        maaslin_dir_here <- file.path(maaslin_output_dir, gsub("[^A-Za-z0-9_.-]+", "_", paste(analysisname, compareby, subsetname, sep = "_")))
+                    }
+                    #A MaAsLin 3 failure in one subset (too few samples for the model terms, a class of one,
+                    #samples lost to missing covariates...) must not take the other subsets down with it. As
+                    #in plot_volcano, it is logged, written as a page into the PDF, and the loop moves on.
+                    matstats <- tryCatch(calculate_matrix_stats(countmatrix = countmat_maaslin, uselog = FALSE, statsonlog = statsonlog, stattype = "maaslin3", classesdf = classesdf, invertbinaryorder = invertbinaryorder, numthreads = numthreads, fun_for_l2fc = fun_for_l2fc, covariatesdf = covdf, compareby_label = compareby, phenolabels = metadata(obj)$phenolabels, depth = depth_vec, maaslin_model = maaslin_model, maaslin_args = maaslin_args, maaslin_output_dir = maaslin_dir_here, maaslin_compareby_type = if (maaslin_continuous) "continuous" else "categorical", class_to_ignore = class_to_ignore), error = function(e){
+                        simpleError(conditionMessage(e))
+                    })
+                    if (inherits(matstats, "error")){
+                        failmsg <- paste0("MaAsLin 3 could not be run for \"", compareby, "\" within ", subsetname, ": ", conditionMessage(matstats))
+                        flog.warn(failmsg)
+                        text_page(c(maintit, "NO HEATMAP: MaAsLin 3 could not be run", strwrap(failmsg, width = 95)), base_size = 9)
+                        n <- n + 1
+                        next
+                    }
+                    maaslin_info <- attr(matstats, "maaslin3_info")
+                    attr(matstats, "maaslin3_info") <- NULL
+                    if ("Maaslin_reference" %in% colnames(matstats)){
+                        matstats$Maaslin_reference <- sub("^JAMSclass_", "", matstats$Maaslin_reference)
+                    }
+                    #How the statistics are described in the titles below
+                    maaslin_desc <- paste0("MaAsLin 3 (", maaslin_model, " model", if (identical(maaslin_info$test, "group")) ", group test" else if (identical(maaslin_info$test, "continuous")) ", slope" else "", ")")
+                    maaslin_model_line <- paste0("Model: ", maaslin_info$model_formula)
+                    if (!is.null(wilcox_paired_by)){
+                        maaslin_model_line <- gsub("pairing variable (wilcox_paired_by)", wilcox_paired_by, maaslin_model_line, fixed = TRUE)
+                    }
+                    maaslin_model_line <- paste0(maaslin_model_line, " | n = ", maaslin_info$n_samples, if (maaslin_info$n_samples_dropped > 0) paste0(" (", maaslin_info$n_samples_dropped, " left out for missing covariate values)") else "", " | FDR: Benjamini-Hochberg over this heatmap's features (MaAsLin 3's own q in qval_maaslin)")
+                } else {
+                    matstats <- calculate_matrix_stats(countmatrix = countmat, uselog = FALSE, statsonlog = statsonlog, stattype = stattype, classesdf = classesdf, invertbinaryorder = invertbinaryorder, numthreads = numthreads, threshPA = threshPA, fun_for_l2fc = fun_for_l2fc)
+                }
 
                 if (compareby_as_categories && ("Class_where_increased" %in% colnames(matstats))){
                     matstats$Class_where_increased <- sub("^JAMSclass_", "", matstats$Class_where_increased)
@@ -725,6 +953,7 @@ plot_relabund_heatmap <- function(ExpObj = NULL, glomby = NULL, hmtype = "explor
                     if (all(c(cluster_rows, (any(!(c(cluster_samples_per_heatmap, cluster_features_per_heatmap))))))){
                         flog.info("Clustering samples and features using entire matrix to obtain sample and feature order for all heatmaps.")
                         #create a heatmap from the entire count matrix for getting column order.
+                        ensure_page()
                         htfull <- Heatmap(countmat2, name = "FullHM", column_title = "FullHM", column_names_gp = gpar(fontsize = 1), cluster_rows = TRUE, show_row_dend = FALSE, row_names_side = "left", row_names_gp = gpar(fontsize = 1, col = "black"), use_raster = TRUE)
 
                         fullheatmap_column_order <- column_order(htfull)
@@ -775,8 +1004,11 @@ plot_relabund_heatmap <- function(ExpObj = NULL, glomby = NULL, hmtype = "explor
                             #few lines later on matstats$Method[1]. Now that minl2fc defaults to 1 rather than
                             #NULL this branch is reachable on an ordinary call, so it has to be right.
                             if (nrow(matstats) > 0){
-                                relaxrow <- max(1, min(nrow(matstats), 40))
-                                relaxed <- matstats[order(matstats$absl2fc, decreasing = TRUE), ][relaxrow, ]$absl2fc
+                                #Over the features that have an effect size at all (MaAsLin 3 leaves untestable ones NA);
+                                #identical to the previous row-based expression when there are no NAs.
+                                nonna_abs <- sort(matstats$absl2fc[!is.na(matstats$absl2fc)], decreasing = TRUE)
+                                relaxrow <- max(1, min(length(nonna_abs), 40))
+                                relaxed <- nonna_abs[relaxrow]
                                 if (length(relaxed) == 1 && !is.na(relaxed) && is.finite(relaxed)){
                                     presetlist$minl2fc <- relaxed
                                     flog.info(paste("Resetting minimum l2fc to", round(presetlist$minl2fc, 2)))
@@ -800,8 +1032,9 @@ plot_relabund_heatmap <- function(ExpObj = NULL, glomby = NULL, hmtype = "explor
                             flog.info(paste("There are fewer than 2 features which have <= ", presetlist$maxl2fc, "l2fc."))
                             #Redefine max l2fc to whatever is the highest available keeping up to 40 features to plot.
                             if (nrow(matstats) > 0){
-                                relaxrow <- max(1, min(nrow(matstats), 40))
-                                relaxed <- matstats[order(matstats$absl2fc, decreasing = FALSE), ][relaxrow, ]$absl2fc
+                                nonna_abs <- sort(matstats$absl2fc[!is.na(matstats$absl2fc)], decreasing = FALSE)
+                                relaxrow <- max(1, min(length(nonna_abs), 40))
+                                relaxed <- nonna_abs[relaxrow]
                                 if (length(relaxed) == 1 && !is.na(relaxed) && is.finite(relaxed)){
                                     presetlist$maxl2fc <- relaxed
                                     flog.info(paste("Resetting maximum l2fc to", round(presetlist$maxl2fc, 2)))
@@ -819,7 +1052,17 @@ plot_relabund_heatmap <- function(ExpObj = NULL, glomby = NULL, hmtype = "explor
                         maxl2fcmsg <- "log2foldchange > Inf"
                     }
 
-                    if ("l2fc" %in% colnames(matstats)){
+                    if (identical(matstats$Method[1], "MaAsLin3")){
+                        if ("l2fc" %in% colnames(matstats)){
+                            #An untested feature has an NA coefficient; draw its label in black rather than NA.
+                            rowcols <- ifelse(matstats$l2fc < 0, "#c30505", "#000000")
+                            rowcols[is.na(rowcols)] <- "#000000"
+                            matstats$Colour <- rowcols
+                        } else {
+                            matstats$Colour <- rep("#000000", nrow(matstats))
+                        }
+                        statmsg <- paste("MAASLIN3", compareby, sep = "_")
+                    } else if ("l2fc" %in% colnames(matstats)){
                         matstats$Colour <- ifelse(matstats$l2fc < 0, "#c30505", "#000000")
                         statmsg <- paste("MWW", compareby, sep="_")
                     } else if ("OddsRatio" %in% colnames(matstats)){
@@ -840,6 +1083,13 @@ plot_relabund_heatmap <- function(ExpObj = NULL, glomby = NULL, hmtype = "explor
                     binary_directionality <- (discretenames[1:2][c(!invertbinaryorder, invertbinaryorder)])
                     if (matstats$Method[1] == "fisher"){
                         binary_directionality_msg <- paste("Odds Ratio > 1 means enriched in", binary_directionality)
+                    } else if (identical(matstats$Method[1], "MaAsLin3")){
+                        coefword <- if (maaslin_model == "prevalence") "prevalence coefficient (log-odds of presence)" else "coefficient (log2)"
+                        if (identical(maaslin_info$test, "continuous")){
+                            binary_directionality_msg <- paste0("Positive MaAsLin 3 ", coefword, " means the feature becomes ", if (maaslin_model == "prevalence") "more often present" else "more abundant", " as ", compareby, " increases (slope per unit)")
+                        } else {
+                            binary_directionality_msg <- paste("Positive MaAsLin 3", coefword, "means increased in", binary_directionality)
+                        }
                     } else {
                         binary_directionality_msg <- paste("Positive l2fc means increased in", binary_directionality)
                     }
@@ -860,6 +1110,7 @@ plot_relabund_heatmap <- function(ExpObj = NULL, glomby = NULL, hmtype = "explor
                     if (all(c(cluster_rows, (any(!(c(cluster_samples_per_heatmap, cluster_features_per_heatmap))))))){
                         flog.info("Clustering samples and features using entire matrix to obtain sample and feature order for all heatmaps.")
                         #create a heatmap from the entire count matrix for getting column order.
+                        ensure_page()
                         htfull <- Heatmap(countmat2, name = "FullHM", column_title = "FullHM", column_names_gp = gpar(fontsize = 1), cluster_rows = TRUE, show_row_dend = FALSE, row_names_side = "left", row_names_gp = gpar(fontsize = 1, col = "black"), use_raster = TRUE)
 
                         fullheatmap_column_order <- column_order(htfull)
@@ -927,7 +1178,9 @@ plot_relabund_heatmap <- function(ExpObj = NULL, glomby = NULL, hmtype = "explor
                         statslist <- lapply(1:length(rowlist), function(x){ matstats[rowlist[[x]], ] })
                         rowlblcol_list <- lapply(1:length(rowlist), function(x) { matstats$Colour[rowlist[[x]]] })
 
-                        if (matstats$Method[1] == "MannWhitneyWilcoxon") {
+                        if (matstats$Method[1] == "MaAsLin3"){
+                            stattit <- paste(paste("Top", topcats, "different between", compareby, "using", maaslin_desc), maaslin_model_line, sep = "\n")
+                        } else if (matstats$Method[1] == "MannWhitneyWilcoxon") {
                             stattit <- paste("Top", topcats, "different between", compareby, "using Mann-Whitney-Wilcoxon U-test")
                             if ("wilcox_pairs" %in% colnames(classesdf)){
                                 stattit <- paste(stattit, paste0("Mann-Whitney-Wilcoxon U-test paired by ", wilcox_paired_by), sep = "\n")
@@ -942,7 +1195,9 @@ plot_relabund_heatmap <- function(ExpObj = NULL, glomby = NULL, hmtype = "explor
 
                     } else {
                         if (adj_pval_for_threshold != TRUE){
-                            rowcutoff <- which(matstats$pval <= showonlypbelow)
+                            #A MaAsLin 3 fit that MaAsLin 3 left out of its FDR correction is never selected as significant
+                            flagged_rows <- if ("maaslin_fit_flagged" %in% colnames(matstats)) (matstats$maaslin_fit_flagged %in% TRUE) else rep(FALSE, nrow(matstats))
+                            rowcutoff <- which((matstats$pval <= showonlypbelow) & !flagged_rows)
                         } else {
                             rowcutoff <- which(matstats$padj_fdr <= showonlypbelow)
                         }
@@ -962,7 +1217,9 @@ plot_relabund_heatmap <- function(ExpObj = NULL, glomby = NULL, hmtype = "explor
                             rowlist <- split(rowcutoff, ceiling(seq_along(rowcutoff) / chunksize))
                             matlist <- lapply(1:length(rowlist), function(x){ countmat2[rowlist[[x]], ] })
                             statslist <- lapply(1:length(rowlist), function(x){ matstats[rowlist[[x]], ] })
-                            if (matstats$Method[1] == "MannWhitneyWilcoxon") {
+                            if (matstats$Method[1] == "MaAsLin3"){
+                                stattit <- paste(paste(sigmeas, "<", showonlypbelow, "different between", compareby, "using", maaslin_desc), maaslin_model_line, sep = "\n")
+                            } else if (matstats$Method[1] == "MannWhitneyWilcoxon") {
                                 stattit <- paste(sigmeas, "<", showonlypbelow, "different between", compareby, "using Mann-Whitney-Wilcoxon")
                                 if ("wilcox_pairs" %in% colnames(classesdf)){
                                     stattit <- paste(stattit, paste0("Mann-Whitney-Wilcoxon U-test paired by ", wilcox_paired_by), sep = "\n")
@@ -982,7 +1239,9 @@ plot_relabund_heatmap <- function(ExpObj = NULL, glomby = NULL, hmtype = "explor
                             #Report nothing was found
                             matlist <- NULL
                             if (!(is.na(matstats$Method[1]))) {
-                                if (matstats$Method[1] == "MannWhitneyWilcoxon") {
+                                if (matstats$Method[1] == "MaAsLin3"){
+                                    stattit <- c(paste(sigmeas, "<", showonlypbelow, "different between"), paste(compareby, "using", maaslin_desc), maaslin_model_line)
+                                } else if (matstats$Method[1] == "MannWhitneyWilcoxon") {
                                     stattit <- c(paste(sigmeas, "<", showonlypbelow, "different between"), paste(compareby, "using MannWhitneyWilcoxon"))
                                     if ("wilcox_pairs" %in% colnames(classesdf)){
                                         stattit <- paste(stattit, paste0("Mann-Whitney-Wilcoxon U-test paired by ", wilcox_paired_by), sep = "\n")
@@ -1022,6 +1281,8 @@ plot_relabund_heatmap <- function(ExpObj = NULL, glomby = NULL, hmtype = "explor
                 }
 
                 for (hm in 1:mhm){
+                    #Open this heatmap's page before any heatmap object is built (see "Page handling" at the top)
+                    ensure_page()
                     #Regenerate the current matrix being plot from matrix list
                     mathm <- matlist[[hm]]
 
@@ -1195,9 +1456,22 @@ plot_relabund_heatmap <- function(ExpObj = NULL, glomby = NULL, hmtype = "explor
                     msgs <- c(maintit, stattit, presetlist$filtermsg, paste(nsampmsg, ffeatmsg, sep = " | "))
                     plotit <- paste0(msgs, collapse = "\n")
 
-                    if (all(c((any(!(c(is.null(presetlist$minl2fc), is.null(presetlist$maxl2fc))))), ("l2fc" %in% colnames(stathm))))){
-                        l2fcmsg <- paste(minl2fcmsg, maxl2fcmsg, sep = " | ")
-                        plotit <- paste(plotit, l2fcmsg, sep = "\n")
+                    #The effect-size filter actually in force, in words. It used to read e.g. "log2foldchange >= 1 |
+                    #log2foldchange > Inf", where the second half only meant "no upper limit". Now only the limits
+                    #that apply are shown, the quantity is named (the MaAsLin 3 coefficient under stats_method =
+                    #"maaslin3"), and a minimum relaxed to 0 for want of features counts as no minimum.
+                    if (all(c(("l2fc" %in% colnames(stathm)), (hmtype != "PA")))){
+                        effname <- if (identical(stathm$Method[1], "MaAsLin3")) "absolute MaAsLin 3 coefficient" else paste0("absolute log2 fold change (", fun_for_l2fc, ")")
+                        l2fcbits <- character(0)
+                        if (!is.null(presetlist$minl2fc) && is.finite(presetlist$minl2fc) && (presetlist$minl2fc > 0)){
+                            l2fcbits <- c(l2fcbits, paste(">=", round(presetlist$minl2fc, 2)))
+                        }
+                        if (!is.null(presetlist$maxl2fc) && is.finite(presetlist$maxl2fc)){
+                            l2fcbits <- c(l2fcbits, paste("<=", round(presetlist$maxl2fc, 2)))
+                        }
+                        if (length(l2fcbits) > 0){
+                            plotit <- paste(plotit, paste0("Effect-size filter: ", effname, " ", paste(l2fcbits, collapse = " and ")), sep = "\n")
+                        }
                     }
 
                     if (any(c("l2fc", "OddsRatio") %in% colnames(stathm))){
@@ -1248,7 +1522,8 @@ plot_relabund_heatmap <- function(ExpObj = NULL, glomby = NULL, hmtype = "explor
                     #Include row annotations for pvalues and l2fc if required.
                     if (("l2fc" %in% colnames(stathm))) {
                         #Get l2fc amplitude for the current heatmap
-                        l2fcamplitude <- round(stathm$l2fc, 1)
+                        #A MaAsLin 3 slope per unit is often well below 0.05, which round(, 1) would print as 0
+                        l2fcamplitude <- if (identical(stathm$Method[1], "MaAsLin3")) signif(stathm$l2fc, 2) else round(stathm$l2fc, 1)
                         maximuml2fctoshow = 15
                         #Take into account that l2fc may contain only infinites
                         l2fcamplitudeculled <- l2fcamplitude
@@ -1490,11 +1765,13 @@ plot_relabund_heatmap <- function(ExpObj = NULL, glomby = NULL, hmtype = "explor
                         #Plot heatmaps side by side if there are fewer than the threshold number of samples or less. Else plot one on each page.
                         if (ncol(mathm) < threshold_for_double_plot){
                             ht_list = ht1 + ht2
-                            draw(ht_list, heatmap_legend_side = "bottom", annotation_legend_side = "right", ht_gap = unit(0.2, "cm"),padding = unit(c(2, 2, 2, 2), "mm"), column_title = dualHMtit, column_title_gp = gpar(fontsize = ht1fs))
+                            draw(ht_list, newpage = FALSE, heatmap_legend_side = "bottom", annotation_legend_side = "right", ht_gap = unit(0.2, "cm"),padding = unit(c(2, 2, 2, 2), "mm"), column_title = dualHMtit, column_title_gp = gpar(fontsize = ht1fs))
+                            page_unused <- FALSE
                             drawseparateGChm <- FALSE
                         } else {
                             par(oma = c(10, 7, 3, 10) + 0.1, xpd = TRUE)
-                            draw(ht1, heatmap_legend_side = "bottom", annotation_legend_side = "right", padding = unit(c(2, 2, 2, 2), "mm"))
+                            draw(ht1, newpage = FALSE, heatmap_legend_side = "bottom", annotation_legend_side = "right", padding = unit(c(2, 2, 2, 2), "mm"))
+                            page_unused <- FALSE
                             drawseparateGChm <- TRUE
                         }
 
@@ -1504,7 +1781,8 @@ plot_relabund_heatmap <- function(ExpObj = NULL, glomby = NULL, hmtype = "explor
                         #own. drawseparateGChm stays FALSE so nothing downstream tries to emit a
                         #companion page that was never constructed.
                         par(oma = c(10, 7, 3, 10) + 0.1, xpd = TRUE)
-                        draw(ht1, heatmap_legend_side = "bottom", annotation_legend_side = "right", padding = unit(c(2, 2, 2, 2), "mm"))
+                        draw(ht1, newpage = FALSE, heatmap_legend_side = "bottom", annotation_legend_side = "right", padding = unit(c(2, 2, 2, 2), "mm"))
+                        page_unused <- FALSE
                         drawseparateGChm <- FALSE
                     }
 
@@ -1521,7 +1799,7 @@ plot_relabund_heatmap <- function(ExpObj = NULL, glomby = NULL, hmtype = "explor
                     }
                     if (all(c(("l2fc" %in% colnames(stathm)), (showl2fc %in% c("text", "plot", TRUE))))) {
                         decorate_annotation("Log2FC", {
-                            grid.text(paste(fun_for_l2fc, "Log2FC", sep = "\n"), y = unit(1, "npc") + unit(5, "mm"), just = "bottom", gp = gpar(fontsize = 4, col = "black"))
+                            grid.text(if (identical(stathm$Method[1], "MaAsLin3")) "MaAsLin 3\ncoefficient" else paste(fun_for_l2fc, "Log2FC", sep = "\n"), y = unit(1, "npc") + unit(5, "mm"), just = "bottom", gp = gpar(fontsize = 4, col = "black"))
                         })
                     }
                     if ("OddsRatio" %in% colnames(stathm)) {
@@ -1550,8 +1828,7 @@ plot_relabund_heatmap <- function(ExpObj = NULL, glomby = NULL, hmtype = "explor
             } else {
                 #There is no valid matrix, so print out the conditions which led the matrix to be empty.
                 plotit <- c(stattit, paste(presetlist$filtermsg, sep=", "))
-                plot.new()
-                grid.table(c(maintit, "No features fulfilling", plotit), rows = NULL, cols = NULL, theme = ttheme_default(base_size = 10))
+                text_page(c(maintit, "No features fulfilling", plotit), base_size = 10)
                 #gvec[[n]]<-recordPlot()
                 n <- n + 1
             } #End conditional if there are heatmaps to plot from stats matrix

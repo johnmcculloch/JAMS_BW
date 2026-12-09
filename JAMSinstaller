@@ -32,15 +32,17 @@ print_help <- function(){
     cat("  --profile <name>        What to install. One of:\n")
     cat("                            minimal : JAMS + required dependencies only.\n")
     cat("                            beta    : minimal + optional plotting extras (tSNE, word clouds, taxonomy trees,\n")
-    cat("                                      interactive colour editor). Default on macOS and Windows.\n")
+    cat("                                      interactive colour editor) and MaAsLin 3 statistics (needs R >= 4.4).\n")
+    cat("                                      Default on macOS and Windows.\n")
     cat("                            full    : beta + dada2/DECIPHER (JAMS16). Default on Linux.\n")
     cat("  --lib <path>            R library to install into. Default: the first writable library in .libPaths(),\n")
     cat("                          otherwise your personal library (R_LIBS_USER), which is created if needed.\n")
     cat("  --linkto <path>         Folder in which to create symbolic links to the JAMS executables (Linux/macOS only).\n")
     cat("                          Default: ~/bin (created if absent). Use --no-links to skip.\n")
     cat("  --no-links              Do not create symbolic links to the JAMS executables.\n")
-    cat("  --bioc-version <x.y>    Pin a Bioconductor release (e.g. 3.23). Default: the release that matches your R,\n")
-    cat("                          as chosen by BiocManager. Only pin if you know you need to.\n")
+    cat("  --bioc-version <x.y>    Pin a Bioconductor release (e.g. 3.24). Default: the NEWEST Bioconductor release that\n")
+    cat("                          your R supports (an older one already in the library is moved up). Only pin if you\n")
+    cat("                          know you need to.\n")
     cat("  --no-update             Do not update outdated packages of JAMS's dependency tree that are in the target\n")
     cat("                          library (other packages and shared site libraries are never touched).\n")
     cat("  --rebuild-stale         Rebuild, inside the target library, packages JAMS needs that were built for a different\n")
@@ -162,9 +164,8 @@ if (length(r_min_hit) == 1){
 if (getRversion() < r_min){
     stop(paste0("JAMS needs R >= ", r_min, ". You have ", getRversion(), ". Please update R (https://cran.r-project.org) and try again."))
 }
-if (getRversion() < "4.5.0"){
-    say("NOTE: R ", getRversion(), " works, but the Bioconductor release for it is frozen. R 4.5 or newer is recommended.")
-}
+#Whether this R is recent enough for the current Bioconductor release is checked further down, against
+#Bioconductor's own release table, once the network has been confirmed.
 
 #macOS: warn if an Intel build of R is running under Rosetta on Apple silicon (slow, and different binaries).
 if (on_mac && (R.version$arch != "aarch64")){
@@ -554,7 +555,83 @@ if (isTRUE(bioc_ok)){
 if (!bioc_ok){
     stop(paste0("BiocManager could not set up a Bioconductor release for R ", getRversion(), ".\n",
                 "If you used --bioc-version, remove it so BiocManager picks the release that matches your R.\n",
-                "Each Bioconductor release supports exactly one R x.y version (e.g. Bioconductor 3.23 needs R 4.6)."))
+                "Each Bioconductor release supports exactly one R x.y version (e.g. Bioconductor 3.24 needs R 4.6)."))
+}
+
+#### Use the newest Bioconductor release this R supports ####
+#BiocManager does NOT do this by itself: it keeps whatever release the BiocVersion package already in the library
+#says, as long as that release is still valid for this R. A library first set up years ago therefore stays on an
+#old, frozen release forever (e.g. Bioconductor 3.21 under R 4.5, although 3.22 is the newest for R 4.5). A fresh
+#library gets the newest one anyway; this makes an existing library behave the same.
+#Bioconductor's own release table (config.yaml, which BiocManager reads too) says which releases go with which R.
+read_bioc_table <- function(){
+    url <- getOption("BIOCONDUCTOR_CONFIG_FILE", "https://bioconductor.org/config.yaml")
+    txt <- tryCatch(suppressWarnings(readLines(url, warn = FALSE)), error = function(e) NULL)
+    if (is.null(txt) || (length(txt) == 0)){
+        return(NULL)
+    }
+    getkey <- function(k){
+        ln <- grep(paste0("^", k, ":"), txt, value = TRUE)
+        if (length(ln) == 0){
+            return(NA_character_)
+        }
+        gsub("^[^:]+:[[:space:]]*[\"']?([0-9.]+)[\"']?.*$", "\\1", ln[1])
+    }
+    release <- getkey("release_version")
+    start <- grep("^r_ver_for_bioc_ver:", txt)
+    if ((length(start) == 0) || is.na(release)){
+        return(NULL)
+    }
+    block <- txt[-seq_len(start[1])]
+    #The table runs until the next top-level key; blank and comment lines inside it are skipped below.
+    block_end <- which(grepl("^[^[:space:]#]", block))[1]
+    if (!is.na(block_end)){
+        block <- block[seq_len(block_end - 1)]
+    }
+    m <- regmatches(block, regexec("^[[:space:]]+[\"']?([0-9]+\\.[0-9]+)[\"']?[[:space:]]*:[[:space:]]*[\"']?([0-9]+\\.[0-9]+)", block))
+    m <- m[lengths(m) == 3]
+    if (length(m) == 0){
+        return(NULL)
+    }
+    list(release = release, map = setNames(vapply(m, function(x) x[3], ""), vapply(m, function(x) x[2], "")))
+}
+if (is.null(bioc_version)){
+    bioc_table <- read_bioc_table()
+    if (is.null(bioc_table)){
+        say("NOTE: could not read Bioconductor's release table, so the Bioconductor release chosen by BiocManager (",
+            as.character(BiocManager::version()), ") is kept. Use --bioc-version to choose one.")
+    } else {
+        rel <- package_version(bioc_table$release)
+        for_this_r <- names(bioc_table$map)[bioc_table$map == r_xy]
+        #Never the devel branch: only releases up to and including the current one.
+        for_this_r <- for_this_r[package_version(for_this_r) <= rel]
+        current_bioc <- as.character(BiocManager::version())
+        if (length(for_this_r) > 0){
+            target_bioc <- as.character(max(package_version(for_this_r)))
+            if (package_version(current_bioc) < package_version(target_bioc)){
+                say("This library is set to Bioconductor ", current_bioc, ", but the newest release for R ", r_xy, " is ", target_bioc, ". Moving it to ", target_bioc, ".")
+                say("(Only the BiocVersion marker changes here; outdated packages of JAMS's own dependency tree are updated below.)")
+                tryCatch(BiocManager::install(version = target_bioc, ask = FALSE, update = FALSE, lib = rlib),
+                         error = function(e) say("Could not move to Bioconductor ", target_bioc, ": ", conditionMessage(e)))
+                bioc_now <- validate_bioc()
+                if (!isTRUE(bioc_now)){
+                    stop(paste0("After moving to Bioconductor ", target_bioc, ", BiocManager reports: ", bioc_now,
+                                "\nRun the installer again with --bioc-version ", current_bioc, " to stay on the previous release."))
+                }
+                say("Bioconductor release: ", as.character(BiocManager::version()))
+            }
+        }
+        #Is this R recent enough for the CURRENT Bioconductor release?
+        r_for_release <- unname(bioc_table$map[bioc_table$release])
+        if (!is.na(r_for_release) && (package_version(r_xy) < package_version(r_for_release))){
+            cat("\n")
+            say("WARNING: the current Bioconductor release is ", bioc_table$release, ", which is built for R ", r_for_release, ".")
+            say("         This is R ", r_xy, ", which can only use Bioconductor up to ", as.character(BiocManager::version()), ": a frozen release that no")
+            say("         longer receives updates or new packages. JAMS will install, but please upgrade to R ", r_for_release, " (https://cran.r-project.org)")
+            say("         and run this installer again, preferably into a new, empty library for that R version.")
+            cat("\n")
+        }
+    }
 }
 
 #Now that the repositories are reachable, follow dependencies of packages that are not installed yet too, so a
@@ -574,6 +651,23 @@ if (!is.null(avail_db)){
         stale_elsewhere <- union(stale_elsewhere, setdiff(extra_stale$Package, extra_in_rlib))
     }
     tree_installed <- full_tree
+}
+
+#Optional packages the repositories cannot provide for this R / Bioconductor release are left out up front, with
+#a clear reason, instead of surfacing later as an obscure "not available" warning. available.packages() already
+#drops packages whose own R requirement is not met (e.g. maaslin3 needs R >= 4.4, and is only in recent
+#Bioconductor releases). A copy the user installed by other means is kept and used.
+unavailable_optional <- character(0)
+if (!is.null(avail_db) && (length(optional_pkgs) > 0)){
+    unavailable_optional <- setdiff(optional_pkgs, c(rownames(avail_db), rownames(installed_first())))
+    if (length(unavailable_optional) > 0){
+        say("NOTE: ", length(unavailable_optional), " optional package(s) are not available for R ", r_xy, " / Bioconductor ", as.character(BiocManager::version()), " and will be skipped: ", paste(unavailable_optional, collapse = ", "), ".")
+        if ("maaslin3" %in% unavailable_optional){
+            say("      maaslin3 (MaAsLin 3; needed only for stats_method = \"maaslin3\" and run_maaslin3()) requires R >= 4.4 and a")
+            say("      Bioconductor release that includes it. Upgrading R to the current release is the clean way to get it.")
+        }
+        optional_pkgs <- setdiff(optional_pkgs, unavailable_optional)
+    }
 }
 
 #Install pkgs (CRAN or Bioconductor) into rlib. force = TRUE reinstalls packages that are already there.
@@ -702,6 +796,32 @@ if (length(optional_pkgs) > 0){
         say("All optional packages are already installed.")
     }
     opt_results <- check_loads(optional_pkgs)
+    #Same automatic repair as for the required packages. install.packages() installs missing dependencies but never
+    #upgrades ones already present, so an optional package with a newer floor on a shared dependency (maaslin3 needs,
+    #for example, recent collapse and lme4) fails to load with "namespace X a.b is already loaded, but >= c.d is
+    #required". The fix is to install the current version of X into rlib, inside JAMS's own library only.
+    opt_fixed <- FALSE
+    for (fix_round in 1:2){
+        if (all(opt_results == "OK")){
+            break
+        }
+        fixable <- setdiff(fixable_from_errors(opt_results), base_pkgs)
+        if (length(fixable) == 0){
+            break
+        }
+        say("Load errors of optional packages point at ", paste(fixable, collapse = ", "), "; installing current version(s) into ", rlib, " and checking again.")
+        bioc_install(fixable, force = TRUE)
+        opt_fixed <- TRUE
+        opt_results <- check_loads(optional_pkgs)
+    }
+    #Anything shared that was just upgraded must still serve the required packages.
+    if (opt_fixed){
+        req_recheck <- check_loads(required_pkgs)
+        if (any(req_recheck != "OK")){
+            say("WARNING: after installing optional packages, these required packages no longer load:")
+            explain_failures(req_recheck)
+        }
+    }
     failed_optional <- names(opt_results)[opt_results != "OK"]
     for (p in failed_optional){
         say("  optional ", p, " does not load: ", substr(opt_results[[p]], 1, 300))
@@ -830,10 +950,18 @@ if (length(failed_optional) > 0){
     say("JAMS works without them; only the features that need them are unavailable:")
     feature_map <- c(Rtsne = "plot_Ordination(algorithm = \"tSNE\")", wordcloud = "plot_wordcloud_sample()",
                      ggtree = "plot_taxsplit_tree()", ggtreeExtra = "plot_taxsplit_tree()", ggnewscale = "plot_taxsplit_tree()",
-                     shiny = "tweak_ctable()", colourpicker = "tweak_ctable()", dada2 = "JAMS16", DECIPHER = "JAMS16")
+                     shiny = "tweak_ctable()", colourpicker = "tweak_ctable()", dada2 = "JAMS16", DECIPHER = "JAMS16",
+                     maaslin3 = "plot_volcano(stats_method = \"maaslin3\") and run_maaslin3()")
     for (fp in unique(failed_optional)){
         say("  ", fp, ": ", ifelse(fp %in% names(feature_map), feature_map[[fp]], "optional"))
     }
+    if ("maaslin3" %in% failed_optional){
+        say("  maaslin3 pulls in compiled packages (e.g. collapse, nanonext for mirai, lme4); on Linux a failed build usually")
+        say("  means cmake or a compiler is missing (HPC: 'module load cmake gcc'), see the hints above.")
+    }
+}
+if (length(unavailable_optional) > 0){
+    say("Skipped, because not available for R ", r_xy, ": ", paste(unavailable_optional, collapse = ", "), ".")
 }
 if (on_windows || profile != "full"){
     say("To analyse a JAMSbeta workspace: start R, run library(JAMS), then load(\"<the .RData file you were sent>\").")

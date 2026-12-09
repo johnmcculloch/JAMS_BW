@@ -1,11 +1,20 @@
-#' plot_relabund_features(ExpObj = NULL, glomby = NULL, samplesToKeep = NULL, featuresToKeep = NULL, only_allow_CSBs = FALSE, aggregatefeatures = FALSE, aggregatefeatures_label = "Sum_of_wanted_features", subsetby = NULL, compareby = NULL, wilcox_paired_by = NULL, compareby_order = NULL, invertbinaryorder = FALSE, colourby = NULL, shapeby = NULL, fillby = NULL, connectby = NULL, facetby = NULL, wrap_facet = FALSE, overlay_boxplot = FALSE, applyfilters = "light", featcutoff = NULL, GenomeCompletenessCutoff = NULL, ntop = NULL, minabscorrcoeff = 0.4, adjustpval = TRUE, padjmeth = "fdr", showonlypbelow = NULL, showonlypadjusted = FALSE, maxl2fc = NULL, minl2fc = 1, addtit = NULL, PPM_normalize_to_bases_sequenced = TRUE, log2tran_main_plot = FALSE, log2tran_strat_plot = FALSE, statsonlog = FALSE, y_axis_range = NULL, cdict = NULL, stratify_by_taxlevel = NULL, maxnumplots = NULL, signiflabel = "p.format", max_pairwise_cats = 4, dump_interpro_descriptions_to_plot = FALSE, numthreads = 1, nperm = 99, ignoreunclassified = TRUE, class_to_ignore = "N_A", maxnumtaxa = 20, horizontal = TRUE, plot_points_on_taxonomy = FALSE, use_cladogram_for_stratification = TRUE, return_taxon_stratification_df = FALSE, return_plots = FALSE, rescale_axis_quantiles = NULL, fun_for_l2fc = "geom_mean", ...)
+#' plot_relabund_features(ExpObj = NULL, glomby = NULL, samplesToKeep = NULL, featuresToKeep = NULL, only_allow_CSBs = FALSE, aggregatefeatures = FALSE, aggregatefeatures_label = "Sum_of_wanted_features", subsetby = NULL, compareby = NULL, wilcox_paired_by = NULL, compareby_order = NULL, invertbinaryorder = FALSE, colourby = NULL, shapeby = NULL, fillby = NULL, connectby = NULL, facetby = NULL, wrap_facet = FALSE, overlay_boxplot = FALSE, applyfilters = "light", featcutoff = NULL, GenomeCompletenessCutoff = NULL, ntop = NULL, minabscorrcoeff = 0.4, adjustpval = TRUE, padjmeth = "fdr", showonlypbelow = NULL, showonlypadjusted = FALSE, maxl2fc = NULL, minl2fc = 1, addtit = NULL, PPM_normalize_to_bases_sequenced = TRUE, log2tran_main_plot = FALSE, log2tran_strat_plot = FALSE, statsonlog = FALSE, y_axis_range = NULL, cdict = NULL, stratify_by_taxlevel = NULL, maxnumplots = NULL, signiflabel = "p.format", max_pairwise_cats = 4, dump_interpro_descriptions_to_plot = FALSE, numthreads = 1, stats_method = "JAMS", adjust_for = NULL, adjust_for_sequencing_depth = TRUE, maaslin_model = "abundance", maaslin_args = list(), maaslin_output_dir = NULL, nperm = 99, ignoreunclassified = TRUE, class_to_ignore = "N_A", maxnumtaxa = 20, horizontal = TRUE, plot_points_on_taxonomy = FALSE, use_cladogram_for_stratification = TRUE, return_taxon_stratification_df = FALSE, return_plots = FALSE, rescale_axis_quantiles = NULL, fun_for_l2fc = "geom_mean", ...)
 #'
 #' Generates relative abundance plots per feature annotated by the metadata using as input a SummarizedExperiment object
 #'
 #' When compareby = NULL, a single boxplot is drawn per feature showing the spread of relative abundance across ALL samples in the (sub)set, with no statistical comparison. If stratify_by_taxlevel is also set, the taxon-stratified boxplot(s) are likewise drawn across all samples as a single group. This is useful for inspecting which taxa contribute to a functional feature within a single group.
+#'
+#' With stats_method = "maaslin3", the statistics in each panel's subtitle come from MaAsLin 3 instead of the Mann-Whitney-Wilcoxon test, ANOVA or Spearman correlation, on exactly the same features and samples (see run_maaslin3 for how JAMS runs MaAsLin 3). Two classes are tested with the abundance model, whose coefficient takes the usual JAMS sign (positive means higher in the alphabetically first class, or the second with invertbinaryorder = TRUE); more than two classes use MaAsLin 3's group test; a numeric compareby is entered as a slope per unit and drawn as a scatter plot. The pairwise Wilcoxon brackets that ggpubr otherwise draws on each boxplot are omitted under MaAsLin 3, because they would show a different test's p-values next to the MaAsLin 3 ones; the subtitle carries the MaAsLin 3 p-value, FDR-adjusted p-value, MaAsLin 3's own q-value, coefficient and model.
+#'
+#' @param stats_method String choosing the statistics: "JAMS" (the default) or "maaslin3". "maaslin3" needs the optional Bioconductor package maaslin3 (R 4.4 or later). A feature whose MaAsLin 3 fit carries a warning or error, and which MaAsLin 3 therefore leaves out of its own FDR correction (no q-value), is treated the same way here: its raw p-value is kept, but it gets NA adjusted p-values and is not counted in the denominator, it is marked in the column maaslin_fit_flagged, and it is never called significant. In feature plots such features are ordered after every unflagged feature, never selected by showonlypbelow, and their subtitle carries MaAsLin 3's warning.
+#' @param adjust_for Optional vector of metadata variable names entered as fixed-effect covariates in the MaAsLin 3 model. Only used when stats_method = "maaslin3". Default is NULL.
+#' @param adjust_for_sequencing_depth Requires a logical value. Only used when stats_method = "maaslin3". If TRUE (the default), log10 of metadata(ExpObj)$TotalBasesSequenced is added to the model as a covariate (reads rather than bases for JAMS16 objects).
+#' @param maaslin_model String naming the MaAsLin 3 model whose p-value is reported and used by showonlypbelow: "abundance" (default), "prevalence" or "joint". Under "prevalence" or "joint", and for a numeric compareby, the default minl2fc is stood down, since the coefficient is then not a log2 fold change of abundance; an explicit minl2fc is honoured. Only used when stats_method = "maaslin3".
+#' @param maaslin_args Named list of further arguments for maaslin3::maaslin3(), plus the JAMS setting seed (default 2138). Arguments that filter features, set the model terms or set the normalization are refused with a warning. Only used when stats_method = "maaslin3".
+#' @param maaslin_output_dir If NULL (the default), MaAsLin 3 writes to a temporary folder which is deleted afterwards; otherwise its files for each subset are kept in a sub-folder of this folder. Only used when stats_method = "maaslin3".
 #' @export
 
-plot_relabund_features <- function(ExpObj = NULL, glomby = NULL, samplesToKeep = NULL, featuresToKeep = NULL, only_allow_CSBs = FALSE, aggregatefeatures = FALSE, aggregatefeatures_label = "Sum_of_wanted_features", subsetby = NULL, compareby = NULL, wilcox_paired_by = NULL, compareby_order = NULL, invertbinaryorder = FALSE, colourby = NULL, shapeby = NULL, fillby = NULL, connectby = NULL, facetby = NULL, wrap_facet = FALSE, overlay_boxplot = FALSE, applyfilters = "light", featcutoff = NULL, GenomeCompletenessCutoff = NULL, ntop = NULL, minabscorrcoeff = 0.4, adjustpval = TRUE, padjmeth = "fdr", showonlypbelow = NULL, showonlypadjusted = FALSE, maxl2fc = NULL, minl2fc = 1, addtit = NULL, PPM_normalize_to_bases_sequenced = TRUE, log2tran_main_plot = FALSE, log2tran_strat_plot = FALSE, statsonlog = FALSE, y_axis_range = NULL, cdict = NULL, stratify_by_taxlevel = NULL, maxnumplots = NULL, signiflabel = "p.format", max_pairwise_cats = 4, dump_interpro_descriptions_to_plot = FALSE, numthreads = 1, nperm = 99, ignoreunclassified = TRUE, class_to_ignore = "N_A", maxnumtaxa = 20, horizontal = TRUE, plot_points_on_taxonomy = FALSE, use_cladogram_for_stratification = TRUE, show_prevalence_in_cladogram = TRUE, return_taxon_stratification_df = FALSE, return_plots = FALSE, rescale_axis_quantiles = NULL, fun_for_l2fc = "geom_mean", ...){
+plot_relabund_features <- function(ExpObj = NULL, glomby = NULL, samplesToKeep = NULL, featuresToKeep = NULL, only_allow_CSBs = FALSE, aggregatefeatures = FALSE, aggregatefeatures_label = "Sum_of_wanted_features", subsetby = NULL, compareby = NULL, wilcox_paired_by = NULL, compareby_order = NULL, invertbinaryorder = FALSE, colourby = NULL, shapeby = NULL, fillby = NULL, connectby = NULL, facetby = NULL, wrap_facet = FALSE, overlay_boxplot = FALSE, applyfilters = "light", featcutoff = NULL, GenomeCompletenessCutoff = NULL, ntop = NULL, minabscorrcoeff = 0.4, adjustpval = TRUE, padjmeth = "fdr", showonlypbelow = NULL, showonlypadjusted = FALSE, maxl2fc = NULL, minl2fc = 1, addtit = NULL, PPM_normalize_to_bases_sequenced = TRUE, log2tran_main_plot = FALSE, log2tran_strat_plot = FALSE, statsonlog = FALSE, y_axis_range = NULL, cdict = NULL, stratify_by_taxlevel = NULL, maxnumplots = NULL, signiflabel = "p.format", max_pairwise_cats = 4, dump_interpro_descriptions_to_plot = FALSE, numthreads = 1, stats_method = "JAMS", adjust_for = NULL, adjust_for_sequencing_depth = TRUE, maaslin_model = "abundance", maaslin_args = list(), maaslin_output_dir = NULL, nperm = 99, ignoreunclassified = TRUE, class_to_ignore = "N_A", maxnumtaxa = 20, horizontal = TRUE, plot_points_on_taxonomy = FALSE, use_cladogram_for_stratification = TRUE, show_prevalence_in_cladogram = TRUE, return_taxon_stratification_df = FALSE, return_plots = FALSE, rescale_axis_quantiles = NULL, fun_for_l2fc = "geom_mean", ...){
 
     #Account for JAMS2 spaces
     taxonomic_spaces <- c("LKT", "Contig_LKT", "ConsolidatedGenomeBin", "MB2bin", "16S")
@@ -18,8 +27,73 @@ plot_relabund_features <- function(ExpObj = NULL, glomby = NULL, samplesToKeep =
         single_group_label <- "All_samples"
     }
 
+    #### Which statistics engine (same vocabulary and rules as plot_volcano and plot_relabund_heatmap) ####
+    #Missingness is recorded before any argument is reassigned, since missing() turns FALSE after assignment.
+    adjust_depth_given <- !missing(adjust_for_sequencing_depth)
+    maaslin_model_given <- !missing(maaslin_model)
+    minl2fc_given <- !missing(minl2fc)
+    minabscorrcoeff_given <- !missing(minabscorrcoeff)
+    stats_method <- as.character(stats_method)[1]
+    if (is.na(stats_method) || !(tolower(stats_method) %in% c("jams", "maaslin3"))){
+        stop("stats_method must be \"JAMS\" (the default) or \"maaslin3\".")
+    }
+    use_maaslin <- (tolower(stats_method) == "maaslin3")
+    if (is.null(maaslin_args)){
+        maaslin_args <- list()
+    }
+    adjust_for <- unique(as.character(adjust_for))
+    adjust_for_sequencing_depth <- !isFALSE(suppressWarnings(as.logical(adjust_for_sequencing_depth))[1])
+    if (use_maaslin && single_group){
+        flog.warn("stats_method = \"maaslin3\" needs a compareby; with compareby = NULL there is nothing to test, so it is being ignored.")
+        use_maaslin <- FALSE
+    }
+    if (!use_maaslin){
+        inert_maaslin <- character(0)
+        if (length(adjust_for) > 0){
+            inert_maaslin <- c(inert_maaslin, "adjust_for")
+        }
+        if (length(maaslin_args) > 0){
+            inert_maaslin <- c(inert_maaslin, "maaslin_args")
+        }
+        if (!is.null(maaslin_output_dir)){
+            inert_maaslin <- c(inert_maaslin, "maaslin_output_dir")
+        }
+        if (maaslin_model_given){
+            inert_maaslin <- c(inert_maaslin, "maaslin_model")
+        }
+        if (adjust_depth_given){
+            inert_maaslin <- c(inert_maaslin, "adjust_for_sequencing_depth")
+        }
+        if (length(inert_maaslin) > 0){
+            flog.warn(paste0("plot_relabund_features: ", paste0(inert_maaslin, collapse = ", "), " only apply when stats_method = \"maaslin3\", and are being IGNORED."))
+        }
+        adjust_for <- character(0)
+    } else {
+        if (!requireNamespace("maaslin3", quietly = TRUE)){
+            stop("stats_method = \"maaslin3\" was requested, but the maaslin3 package is not installed. It is an optional JAMS dependency from Bioconductor and needs R 4.4 or later: install it with BiocManager::install(\"maaslin3\"), or use stats_method = \"JAMS\" (the default).")
+        }
+        if (!(length(maaslin_model) == 1) || !(maaslin_model %in% c("abundance", "prevalence", "joint"))){
+            stop("maaslin_model must be \"abundance\", \"prevalence\" or \"joint\".")
+        }
+        if (!is.list(maaslin_args)){
+            stop("maaslin_args must be a named list, for example list(median_comparison_abundance = FALSE).")
+        }
+        absent_cov <- setdiff(adjust_for, colnames(colData(ExpObj)))
+        if (length(absent_cov) > 0){
+            stop(paste0("adjust_for names variable(s) not present in the metadata: ", paste0(absent_cov, collapse = ", "), "."))
+        }
+        clash <- intersect(adjust_for, c(compareby, wilcox_paired_by))
+        if (length(clash) > 0){
+            stop(paste0("adjust_for cannot contain the comparison variable or the pairing variable (", paste0(clash, collapse = ", "), ")."))
+        }
+        if (minabscorrcoeff_given && !is.null(minabscorrcoeff)){
+            flog.info("Under stats_method = \"maaslin3\" a numeric compareby gives a slope, not a correlation coefficient, so minabscorrcoeff has nothing to act on; use minl2fc to filter on the coefficient.")
+        }
+        flog.info("Under stats_method = \"maaslin3\" the pairwise Wilcoxon brackets are not drawn on the boxplots, because they would show a different test's p-values next to the MaAsLin 3 ones; each subtitle carries the MaAsLin 3 statistics instead.")
+    }
+
     #SINGLE_GROUP: Do not pass a NULL compareby to variables_to_fix (it would be dropped anyway, but be explicit).
-    variables_to_fix <- c(compareby, subsetby, colourby, shapeby)
+    variables_to_fix <- c(compareby, subsetby, colourby, shapeby, adjust_for)
 
     #Vet experiment object
     obj <- ExpObjVetting(ExpObj = ExpObj, samplesToKeep = samplesToKeep, featuresToKeep = NULL, only_allow_CSBs = only_allow_CSBs, glomby = glomby, variables_to_fix = variables_to_fix, class_to_ignore = class_to_ignore)
@@ -29,6 +103,12 @@ plot_relabund_features <- function(ExpObj = NULL, glomby = NULL, samplesToKeep =
         analysisname <- glomby
     } else {
         analysisname <- analysis
+    }
+
+    #Sequencing depth for MaAsLin 3's depth covariate, read once from the vetted object
+    depth_vec <- NULL
+    if (use_maaslin && adjust_for_sequencing_depth){
+        depth_vec <- get_sequencing_depth(SEobj = obj)
     }
 
     #Naming features explicitly stands the filtration preset down, exactly as
@@ -159,11 +239,23 @@ plot_relabund_features <- function(ExpObj = NULL, glomby = NULL, samplesToKeep =
 
             #Get counts matrix
             countmat <- as.matrix(assays(currobj)$PPM)
+            #MaAsLin 3 is given the same features and samples, but unrounded (the PPM assay is rounded to
+            #whole PPM, and its zeros would be read as absences by the prevalence model). It is kept aligned
+            #with countmat, row for row, through every subsetting and the aggregation below; the plots
+            #themselves are still drawn from countmat.
+            countmat_maaslin <- NULL
+            maaslin_info <- NULL
+            if (use_maaslin){
+                countmat_maaslin <- get_unrounded_PPM_matrix(SEobj = currobj, PPM_normalize_to_bases_sequenced = PPM_normalize_to_bases_sequenced)[rownames(countmat), colnames(countmat), drop = FALSE]
+            }
 
             if (ignoreunclassified == TRUE){
                 dunno <- c(paste(analysis, "none", sep = "_"), "LKT__d__Unclassified", "LKT__Unclassified")
                 rowsToKeep <- which(!(rownames(countmat) %in% dunno))
                 countmat <- countmat[rowsToKeep, , drop = FALSE]
+                if (!is.null(countmat_maaslin)){
+                    countmat_maaslin <- countmat_maaslin[rownames(countmat), , drop = FALSE]
+                }
                 if (nrow(countmat) < 1){
                     #abort, nothing is left over
                     flog.info("None of the wanted features were found in SummarizedExperiment object when using the current filtration parameters.")
@@ -176,6 +268,9 @@ plot_relabund_features <- function(ExpObj = NULL, glomby = NULL, samplesToKeep =
             if (single_group || adjustpval == FALSE){
                 keepnow <- wantedfeatures[wantedfeatures %in% rownames(countmat)]
                 countmat <- countmat[keepnow, , drop = FALSE]
+                if (!is.null(countmat_maaslin)){
+                    countmat_maaslin <- countmat_maaslin[keepnow, , drop = FALSE]
+                }
             }
 
             if ("GenomeCompleteness" %in% names(assays(currobj))){
@@ -195,6 +290,11 @@ plot_relabund_features <- function(ExpObj = NULL, glomby = NULL, samplesToKeep =
                 aggcountmat <- t(as.matrix(aggcountmat))
                 rownames(aggcountmat) <- aggregatefeatures_label
                 countmat <- aggcountmat
+                if (!is.null(countmat_maaslin)){
+                    aggmaaslin <- t(as.matrix(colSums(countmat_maaslin[wantedfeatures, , drop = FALSE])))
+                    rownames(aggmaaslin) <- aggregatefeatures_label
+                    countmat_maaslin <- aggmaaslin
+                }
 
                 #Also aggregate Genome Completeness, if applicable
                 if ("GenomeCompleteness" %in% names(assays(currobj))){
@@ -232,25 +332,74 @@ plot_relabund_features <- function(ExpObj = NULL, glomby = NULL, samplesToKeep =
                 discretenames <- single_group_label
 
                 #Variance-based matstats purely for feature ordering; no p-values involved.
-                matstats <- calculate_matrix_stats(countmatrix = countmat, uselog = log2tran_main_plot, statsonlog = FALSE, stattype = "variance", classesdf = NULL)
+                #uselog is FALSE, never log2tran_main_plot: countmat is plain PPM at this point
+                #(log2tran_main_plot only sets the pseudo-log y axis of the drawing, further
+                #down). Passing the display flag as uselog made calculate_matrix_stats "undo" a
+                #log transform that had never been applied, i.e. test 2^PPM - 1, which is Inf for
+                #any value of 1024 PPM or more.
+                matstats <- calculate_matrix_stats(countmatrix = countmat, uselog = FALSE, statsonlog = FALSE, stattype = "variance", classesdf = NULL)
 
             } else {
 
-                if (!is.null(wilcox_paired_by)){
-                    flog.info(paste("Will attempt to pair samples by", wilcox_paired_by, "for Mann-Whitney-Wilcoxon test"))
+                if (use_maaslin){
+                    #A random intercept needs no one-sample-per-class pairing, so make_classes_df's pairing
+                    #(which exists for the signed-rank test) is bypassed and the grouping column added directly.
+                    classesdf <- make_classes_df(curr_pt = colData(currobj), compareby = compareby, wilcox_paired_by = NULL)
+                    if (!is.null(wilcox_paired_by)){
+                        classesdf$wilcox_pairs <- as.character(colData(currobj)[rownames(classesdf), wilcox_paired_by])
+                        flog.info(paste0("MaAsLin 3 will carry a random intercept for each value of ", wilcox_paired_by, "."))
+                    }
+                    discretenames <- sort(unique(classesdf$cl))
+                } else {
+                    if (!is.null(wilcox_paired_by)){
+                        flog.info(paste("Will attempt to pair samples by", wilcox_paired_by, "for Mann-Whitney-Wilcoxon test"))
+                    }
+
+                    classesdf <- make_classes_df(curr_pt = colData(currobj), compareby = compareby, wilcox_paired_by = wilcox_paired_by)
+
+                    discretenames <- sort(unique(classesdf$cl))
+                    if ("wilcox_pairs" %in% colnames(classesdf)){
+                        flog.info(paste("Mann-Whitney-Wilcoxon test between", discretenames[1], "and", discretenames[2], "will be paired by", wilcox_paired_by))
+                    }
                 }
 
-                classesdf <- make_classes_df(curr_pt = colData(currobj), compareby = compareby, wilcox_paired_by = wilcox_paired_by)
-
-                discretenames <- sort(unique(classesdf$cl))
-                if ("wilcox_pairs" %in% colnames(classesdf)){
-                    flog.info(paste("Mann-Whitney-Wilcoxon test between", discretenames[1], "and", discretenames[2], "will be paired by", wilcox_paired_by))
+                if (use_maaslin){
+                    covdf <- NULL
+                    if (length(adjust_for) > 0){
+                        covdf <- data.frame(row.names = rownames(classesdf))
+                        for (cv in adjust_for){
+                            covdf[[cv]] <- as.character(colData(currobj)[rownames(classesdf), cv])
+                        }
+                    }
+                    maaslin_dir_here <- NULL
+                    if (!is.null(maaslin_output_dir)){
+                        maaslin_dir_here <- file.path(maaslin_output_dir, gsub("[^A-Za-z0-9_.-]+", "_", paste(analysisname, compareby, subsetname, sep = "_")))
+                    }
+                    #The same choice the default path makes: a numeric compareby is continuous (Spearman by
+                    #default, a slope under MaAsLin 3), anything else categorical.
+                    matstats <- tryCatch(calculate_matrix_stats(countmatrix = countmat_maaslin, uselog = FALSE, statsonlog = FALSE, stattype = "maaslin3", classesdf = classesdf, invertbinaryorder = invertbinaryorder, numthreads = numthreads, fun_for_l2fc = fun_for_l2fc, covariatesdf = covdf, compareby_label = compareby, phenolabels = metadata(obj)$phenolabels, depth = depth_vec, maaslin_model = maaslin_model, maaslin_args = maaslin_args, maaslin_output_dir = maaslin_dir_here, maaslin_compareby_type = if (stattype == "spearman") "continuous" else "categorical", class_to_ignore = class_to_ignore), error = function(e){
+                        simpleError(conditionMessage(e))
+                    })
+                    if (inherits(matstats, "error")){
+                        #One subset MaAsLin 3 cannot fit must not take the others down with it.
+                        flog.warn(paste0("MaAsLin 3 could not be run for \"", compareby, "\" within ", subsetname, ", so no plots are drawn for it: ", conditionMessage(matstats)))
+                        next
+                    }
+                    maaslin_info <- attr(matstats, "maaslin3_info")
+                    attr(matstats, "maaslin3_info") <- NULL
+                } else {
+                    #uselog = FALSE for the reason given in the single-group branch above: with
+                    #log2tran_main_plot = TRUE the old call tested 2^PPM - 1 and then un-logged it a
+                    #second time inside the fold-change calculation. threshPA is not passed because
+                    #this function has no such argument and never reaches the presence/absence test.
+                    matstats <- calculate_matrix_stats(countmatrix = countmat, uselog = FALSE, statsonlog = FALSE, stattype = stattype, classesdf = classesdf, invertbinaryorder = invertbinaryorder, numthreads = numthreads, fun_for_l2fc = fun_for_l2fc)
                 }
-
-                matstats <- calculate_matrix_stats(countmatrix = countmat, uselog = log2tran_main_plot, statsonlog = FALSE, stattype = stattype, classesdf = classesdf, invertbinaryorder = invertbinaryorder, numthreads = numthreads, threshPA = threshPA, fun_for_l2fc = fun_for_l2fc)
             }
 
             ffeatmsg <- paste0("Number of features assessed = ", nrow(matstats))
+            #A copy for the subtitles: discretenames itself is reused further down for the colour classes
+            #of colourby, which used to make "increased in ..." name a colour class instead.
+            compare_classes <- discretenames
 
             #Cull to only features wanted
             wantedfeatures <- wantedfeatures[wantedfeatures %in% rownames(matstats)]
@@ -262,7 +411,12 @@ plot_relabund_features <- function(ExpObj = NULL, glomby = NULL, samplesToKeep =
                     matstats <- matstats[order(matstats$SD, decreasing = TRUE), , drop = FALSE]
                 }
             } else {
-                matstats <- matstats[order(matstats$pval), , drop = FALSE]
+                #Under MaAsLin 3, fits MaAsLin 3 left out of its FDR correction go after every unflagged feature
+                if ("maaslin_fit_flagged" %in% colnames(matstats)){
+                    matstats <- matstats[order(is.na(matstats$pval), matstats$maaslin_fit_flagged, matstats$pval), , drop = FALSE]
+                } else {
+                    matstats <- matstats[order(matstats$pval), , drop = FALSE]
+                }
             }
             topcats <- nrow(matstats)
             if (!(is.null(ntop))) {
@@ -276,7 +430,9 @@ plot_relabund_features <- function(ExpObj = NULL, glomby = NULL, samplesToKeep =
                 } else {
                     sigmeas <- "pval"
                 }
-                rowcutoff <- which(matstats[ , sigmeas] < showonlypbelow)
+                #...and are never selected as significant, whatever their raw p-value (they have no adjusted one)
+                flagged_rows <- if ("maaslin_fit_flagged" %in% colnames(matstats)) (matstats$maaslin_fit_flagged %in% TRUE) else rep(FALSE, nrow(matstats))
+                rowcutoff <- which((matstats[ , sigmeas] < showonlypbelow) & !flagged_rows)
             } else {
                 rowcutoff <- 1:nrow(matstats)
             }
@@ -293,11 +449,20 @@ plot_relabund_features <- function(ExpObj = NULL, glomby = NULL, samplesToKeep =
 
             matstats <- matstats[rowcutoff, , drop = FALSE]
 
+            #Under MaAsLin 3 the default minl2fc only makes sense for the abundance coefficient of a
+            #categorical comparison; a slope per unit, or a prevalence or joint coefficient, is something else.
+            #An explicit minl2fc is honoured. This mirrors plot_relabund_heatmap and plot_volcano.
+            minl2fc_here <- presetlist$minl2fc
+            if (use_maaslin && !minl2fc_given && !is.null(minl2fc_here) && (identical(maaslin_info$test, "continuous") || (maaslin_model != "abundance"))){
+                flog.info(paste0("MaAsLin 3 ", if (identical(maaslin_info$test, "continuous")) "slope per unit" else paste0(maaslin_model, " model coefficient"), ": the default minl2fc = ", minl2fc_here, " is stood down. Pass minl2fc explicitly to filter on the coefficient."))
+                minl2fc_here <- NULL
+            }
+
             #Filter by l2fc if applicable
             #SINGLE_GROUP: no l2fc exists without a two-class comparison; skip.
-            if (!single_group && all(c((!is.null(presetlist$minl2fc)), ("absl2fc" %in% colnames(matstats))))){
+            if (!single_group && all(c((!is.null(minl2fc_here)), ("absl2fc" %in% colnames(matstats))))){
 
-                matstats <- subset(matstats, absl2fc >= presetlist$minl2fc)
+                matstats <- subset(matstats, absl2fc >= minl2fc_here)
 
                 if (nrow(matstats) < 1){
                     #abort, nothing is left over
@@ -445,10 +610,14 @@ plot_relabund_features <- function(ExpObj = NULL, glomby = NULL, samplesToKeep =
             p <- ggplot(dat, aes(x = Compareby, y = PPM))
 
             #SINGLE_GROUP: force a boxplot path; there is no spearman/pearson scatter without compareby.
-            if (!single_group && matstats$Method[1] %in% c("spearman", "pearson")){
+            if (!single_group && ((matstats$Method[1] %in% c("spearman", "pearson")) || identical(maaslin_info$test, "continuous"))){
                 #Make a scatterplot
                 p <- p + geom_point()
-                p <- p + geom_smooth(method = lm, aes(group=1), se = FALSE)
+                #Not under MaAsLin 3: this is a plain linear fit to raw PPM, zeros included, which can slope the
+                #opposite way to the MaAsLin 3 coefficient (log2 abundance where present) printed above it.
+                if (!use_maaslin){
+                    p <- p + geom_smooth(method = lm, aes(group=1), se = FALSE)
+                }
                 if (!(is.null(shapeby))){
                     p <- p + aes(shape = Shape)
                     p <- add_shape_to_plot_safely(p = p, shapevec = dat$Shape, shapeby = shapeby, cdict = cdict)
@@ -457,8 +626,8 @@ plot_relabund_features <- function(ExpObj = NULL, glomby = NULL, samplesToKeep =
 
             } else {
                 #Code for a boxplot
-                if (length(discretenames) < nrow(curr_pt)){
-                    jitfact <- -( 0.3 / nrow(colData(currobj))) * (length(discretenames)) + 0.25
+                if (length(compare_classes) < nrow(curr_pt)){
+                    jitfact <- -( 0.3 / nrow(colData(currobj))) * (length(compare_classes)) + 0.25
                 } else {
                     jitfact <- 0
                 }
@@ -484,12 +653,15 @@ plot_relabund_features <- function(ExpObj = NULL, glomby = NULL, samplesToKeep =
                 }
 
                 #SINGLE_GROUP: only add significance comparisons when there is a real comparison.
-                if (!single_group && (length(discretenames) > 1) && (length(discretenames) <= max_pairwise_cats)){
+                #Not under MaAsLin 3: these brackets are always Wilcoxon, and would contradict the subtitle.
+                if (use_maaslin){
+                    #nothing: the MaAsLin 3 statistics are in the subtitle
+                } else if (!single_group && (length(compare_classes) > 1) && (length(compare_classes) <= max_pairwise_cats)){
                     if (is.null(signiflabel)){
                         signiflabel <- "p.format"
                     }
                     #Add pval
-                    my_comparisons <- combn(discretenames, m = 2, simplify = FALSE)
+                    my_comparisons <- combn(compare_classes, m = 2, simplify = FALSE)
                     p <- p + stat_compare_means(method = "wilcox.test", comparisons = my_comparisons, label = signiflabel)
                 } else if (!single_group){
                     flog.warn("There are too many combinations to plot significance.")
@@ -524,10 +696,10 @@ plot_relabund_features <- function(ExpObj = NULL, glomby = NULL, samplesToKeep =
                         } else {
                             #Use colour table if available
                             if ("ctable" %in% names(metadata(currobj))){
-                                discretenames <- sort(unique(dat$Colour))
-                                colourshave <- discretenames[discretenames %in% rownames(metadata(currobj)$ctable)]
-                                cores <- as.vector(rainbow(length(discretenames)))
-                                names(cores) <- discretenames
+                                colour_classes <- sort(unique(dat$Colour))
+                                colourshave <- colour_classes[colour_classes %in% rownames(metadata(currobj)$ctable)]
+                                cores <- as.vector(rainbow(length(colour_classes)))
+                                names(cores) <- colour_classes
                                 cores[colourshave] <- metadata(currobj)$ctable[colourshave, "Hex"]
                                 p <- p + scale_color_manual(values = cores)
                             }
@@ -555,6 +727,41 @@ plot_relabund_features <- function(ExpObj = NULL, glomby = NULL, samplesToKeep =
             if (single_group){
                 nsampmsg <- paste0("n = ", ncol(countmat), " samples (single group, no comparison)")
                 stattit <- paste(nsampmsg, ffeatmsg, sep = " | ")
+            } else if (use_maaslin){
+                #MaAsLin 3: the model, both kinds of adjusted p-value, and the coefficient with its meaning
+                up_class <- if (isTRUE(as.logical(invertbinaryorder))) compare_classes[2] else compare_classes[1]
+                mdesc <- paste0("MaAsLin 3, ", maaslin_model, " model", if (identical(maaslin_info$test, "group")) ", group test" else "")
+                stattit <- paste(mdesc, paste0("pval=", signif(matstats[feat, "pval"], 3)), paste0("padj_fdr=", signif(matstats[feat, "padj_fdr"], 3)), paste0("qval_maaslin=", signif(matstats[feat, "qval_maaslin"], 3)), sep = " | ")
+                model_txt <- maaslin_info$model_formula
+                if (!is.null(wilcox_paired_by)){
+                    model_txt <- gsub("pairing variable (wilcox_paired_by)", wilcox_paired_by, model_txt, fixed = TRUE)
+                }
+                stattit <- paste(stattit, paste0("Model: ", model_txt, " | n = ", maaslin_info$n_samples, " | ", ffeatmsg), sep = "\n")
+                #MaAsLin 3 flags fits it does not trust in its error column, and leaves them out of its own FDR
+                #correction (hence qval_maaslin = NA). Say so on the panel rather than let the p-value stand alone.
+                errcols <- switch(maaslin_model, abundance = "error_abundance", prevalence = "error_prevalence", joint = c("error_abundance", "error_prevalence"))
+                errtxt <- unlist(lapply(intersect(errcols, colnames(matstats)), function(ec){ as.character(matstats[feat, ec]) }))
+                errtxt <- errtxt[!is.na(errtxt) & nzchar(errtxt)]
+                if (length(errtxt) > 0){
+                    errtxt <- paste(unique(errtxt), collapse = "; ")
+                    if (nchar(errtxt) > 110){
+                        errtxt <- paste0(substr(errtxt, 1, 107), "...")
+                    }
+                    if (isTRUE(matstats[feat, "maaslin_fit_flagged"])){
+                        stattit <- paste(stattit, paste0("MaAsLin 3 fit warning; excluded from the FDR correction, as MaAsLin 3 excludes it from its own: ", errtxt), sep = "\n")
+                    } else {
+                        stattit <- paste(stattit, paste0("MaAsLin 3 note: ", errtxt), sep = "\n")
+                    }
+                }
+                if ("l2fc" %in% colnames(matstats)){
+                    coefword <- if (maaslin_model == "prevalence") "prevalence coefficient (log-odds)" else "coefficient (log2)"
+                    if (identical(maaslin_info$test, "continuous")){
+                        coefmeaning <- paste0("positive means ", if (maaslin_model == "prevalence") "more often present" else "more abundant", " as ", compareby, " increases (slope per unit)")
+                    } else {
+                        coefmeaning <- paste("positive means increased in", up_class)
+                    }
+                    stattit <- paste(stattit, paste0("MaAsLin 3 ", coefword, "=", signif(matstats[feat, "l2fc"], 3), " | ", coefmeaning), sep = "\n")
+                }
             } else {
                 overallpmeth <- matstats[feat, "Method"]
                 overallp <- paste0("pval=", round(matstats[feat, "pval"], 4))
@@ -573,7 +780,8 @@ plot_relabund_features <- function(ExpObj = NULL, glomby = NULL, samplesToKeep =
 
                 if ("l2fc" %in% colnames(matstats)){
                     l2fcmsg <- paste0("Log2FC=", round(matstats[feat, "l2fc"], 3))
-                    l2fcmeaning <- paste("Positive l2fc means increased in", discretenames[1])
+                    #Respect invertbinaryorder, which calculate_matrix_stats applies to the sign of l2fc
+                    l2fcmeaning <- paste("Positive l2fc means increased in", if (isTRUE(as.logical(invertbinaryorder))) compare_classes[2] else compare_classes[1])
                     l2fcmsg <- paste(l2fcmsg, l2fcmeaning, sep = " | ")
                     stattit <- paste(stattit, l2fcmsg, sep = "\n")
                 }
@@ -762,10 +970,10 @@ plot_relabund_features <- function(ExpObj = NULL, glomby = NULL, samplesToKeep =
                                 } else {
                                     #Use colour table if available
                                     if ("ctable" %in% names(metadata(currobj))){
-                                        discretenames <- sort(unique(dat$Colour))
-                                        colourshave <- discretenames[discretenames %in% rownames(metadata(currobj)$ctable)]
-                                        cores <- as.vector(rainbow(length(discretenames)))
-                                        names(cores) <- discretenames
+                                        colour_classes <- sort(unique(dat$Colour))
+                                        colourshave <- colour_classes[colour_classes %in% rownames(metadata(currobj)$ctable)]
+                                        cores <- as.vector(rainbow(length(colour_classes)))
+                                        names(cores) <- colour_classes
                                         cores[colourshave] <- metadata(currobj)$ctable[colourshave, "Hex"]
                                         p <- p + scale_color_manual(values = cores)
                                     }

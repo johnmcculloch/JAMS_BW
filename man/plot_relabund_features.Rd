@@ -2,7 +2,7 @@
 % Please edit documentation in R/plot_relabund_features.R
 \name{plot_relabund_features}
 \alias{plot_relabund_features}
-\title{plot_relabund_features(ExpObj = NULL, glomby = NULL, samplesToKeep = NULL, featuresToKeep = NULL, only_allow_CSBs = FALSE, aggregatefeatures = FALSE, aggregatefeatures_label = "Sum_of_wanted_features", subsetby = NULL, compareby = NULL, wilcox_paired_by = NULL, compareby_order = NULL, invertbinaryorder = FALSE, colourby = NULL, shapeby = NULL, fillby = NULL, connectby = NULL, facetby = NULL, wrap_facet = FALSE, overlay_boxplot = FALSE, applyfilters = "light", featcutoff = NULL, GenomeCompletenessCutoff = NULL, ntop = NULL, minabscorrcoeff = 0.4, adjustpval = TRUE, padjmeth = "fdr", showonlypbelow = NULL, showonlypadjusted = FALSE, maxl2fc = NULL, minl2fc = 1, addtit = NULL, PPM_normalize_to_bases_sequenced = TRUE, log2tran_main_plot = FALSE, log2tran_strat_plot = FALSE, statsonlog = FALSE, y_axis_range = NULL, cdict = NULL, stratify_by_taxlevel = NULL, maxnumplots = NULL, signiflabel = "p.format", max_pairwise_cats = 4, dump_interpro_descriptions_to_plot = FALSE, numthreads = 1, nperm = 99, ignoreunclassified = TRUE, class_to_ignore = "N_A", maxnumtaxa = 20, horizontal = TRUE, plot_points_on_taxonomy = FALSE, use_cladogram_for_stratification = TRUE, return_taxon_stratification_df = FALSE, return_plots = FALSE, rescale_axis_quantiles = NULL, fun_for_l2fc = "geom_mean", ...)}
+\title{plot_relabund_features(ExpObj = NULL, glomby = NULL, samplesToKeep = NULL, featuresToKeep = NULL, only_allow_CSBs = FALSE, aggregatefeatures = FALSE, aggregatefeatures_label = "Sum_of_wanted_features", subsetby = NULL, compareby = NULL, wilcox_paired_by = NULL, compareby_order = NULL, invertbinaryorder = FALSE, colourby = NULL, shapeby = NULL, fillby = NULL, connectby = NULL, facetby = NULL, wrap_facet = FALSE, overlay_boxplot = FALSE, applyfilters = "light", featcutoff = NULL, GenomeCompletenessCutoff = NULL, ntop = NULL, minabscorrcoeff = 0.4, adjustpval = TRUE, padjmeth = "fdr", showonlypbelow = NULL, showonlypadjusted = FALSE, maxl2fc = NULL, minl2fc = 1, addtit = NULL, PPM_normalize_to_bases_sequenced = TRUE, log2tran_main_plot = FALSE, log2tran_strat_plot = FALSE, statsonlog = FALSE, y_axis_range = NULL, cdict = NULL, stratify_by_taxlevel = NULL, maxnumplots = NULL, signiflabel = "p.format", max_pairwise_cats = 4, dump_interpro_descriptions_to_plot = FALSE, numthreads = 1, stats_method = "JAMS", adjust_for = NULL, adjust_for_sequencing_depth = TRUE, maaslin_model = "abundance", maaslin_args = list(), maaslin_output_dir = NULL, nperm = 99, ignoreunclassified = TRUE, class_to_ignore = "N_A", maxnumtaxa = 20, horizontal = TRUE, plot_points_on_taxonomy = FALSE, use_cladogram_for_stratification = TRUE, return_taxon_stratification_df = FALSE, return_plots = FALSE, rescale_axis_quantiles = NULL, fun_for_l2fc = "geom_mean", ...)}
 \usage{
 plot_relabund_features(
   ExpObj = NULL,
@@ -48,6 +48,12 @@ plot_relabund_features(
   max_pairwise_cats = 4,
   dump_interpro_descriptions_to_plot = FALSE,
   numthreads = 1,
+  stats_method = "JAMS",
+  adjust_for = NULL,
+  adjust_for_sequencing_depth = TRUE,
+  maaslin_model = "abundance",
+  maaslin_args = list(),
+  maaslin_output_dir = NULL,
   nperm = 99,
   ignoreunclassified = TRUE,
   class_to_ignore = "N_A",
@@ -63,9 +69,24 @@ plot_relabund_features(
   ...
 )
 }
+\arguments{
+\item{stats_method}{String choosing the statistics: "JAMS" (the default) or "maaslin3". "maaslin3" needs the optional Bioconductor package maaslin3 (R 4.4 or later). A feature whose MaAsLin 3 fit carries a warning or error, and which MaAsLin 3 therefore leaves out of its own FDR correction (no q-value), is treated the same way here: its raw p-value is kept, but it gets NA adjusted p-values and is not counted in the denominator, it is marked in the column maaslin_fit_flagged, and it is never called significant. In feature plots such features are ordered after every unflagged feature, never selected by showonlypbelow, and their subtitle carries MaAsLin 3's warning.}
+
+\item{adjust_for}{Optional vector of metadata variable names entered as fixed-effect covariates in the MaAsLin 3 model. Only used when stats_method = "maaslin3". Default is NULL.}
+
+\item{adjust_for_sequencing_depth}{Requires a logical value. Only used when stats_method = "maaslin3". If TRUE (the default), log10 of metadata(ExpObj)$TotalBasesSequenced is added to the model as a covariate (reads rather than bases for JAMS16 objects).}
+
+\item{maaslin_model}{String naming the MaAsLin 3 model whose p-value is reported and used by showonlypbelow: "abundance" (default), "prevalence" or "joint". Under "prevalence" or "joint", and for a numeric compareby, the default minl2fc is stood down, since the coefficient is then not a log2 fold change of abundance; an explicit minl2fc is honoured. Only used when stats_method = "maaslin3".}
+
+\item{maaslin_args}{Named list of further arguments for maaslin3::maaslin3(), plus the JAMS setting seed (default 2138). Arguments that filter features, set the model terms or set the normalization are refused with a warning. Only used when stats_method = "maaslin3".}
+
+\item{maaslin_output_dir}{If NULL (the default), MaAsLin 3 writes to a temporary folder which is deleted afterwards; otherwise its files for each subset are kept in a sub-folder of this folder. Only used when stats_method = "maaslin3".}
+}
 \description{
 Generates relative abundance plots per feature annotated by the metadata using as input a SummarizedExperiment object
 }
 \details{
 When compareby = NULL, a single boxplot is drawn per feature showing the spread of relative abundance across ALL samples in the (sub)set, with no statistical comparison. If stratify_by_taxlevel is also set, the taxon-stratified boxplot(s) are likewise drawn across all samples as a single group. This is useful for inspecting which taxa contribute to a functional feature within a single group.
+
+With stats_method = "maaslin3", the statistics in each panel's subtitle come from MaAsLin 3 instead of the Mann-Whitney-Wilcoxon test, ANOVA or Spearman correlation, on exactly the same features and samples (see run_maaslin3 for how JAMS runs MaAsLin 3). Two classes are tested with the abundance model, whose coefficient takes the usual JAMS sign (positive means higher in the alphabetically first class, or the second with invertbinaryorder = TRUE); more than two classes use MaAsLin 3's group test; a numeric compareby is entered as a slope per unit and drawn as a scatter plot. The pairwise Wilcoxon brackets that ggpubr otherwise draws on each boxplot are omitted under MaAsLin 3, because they would show a different test's p-values next to the MaAsLin 3 ones; the subtitle carries the MaAsLin 3 p-value, FDR-adjusted p-value, MaAsLin 3's own q-value, coefficient and model.
 }

@@ -55,6 +55,12 @@ plot_volcano(
   ignoreunclassified = TRUE,
   drop_features_absent_in_all_samples = FALSE,
   numthreads = 1,
+  stats_method = "JAMS",
+  adjust_for = NULL,
+  adjust_for_sequencing_depth = TRUE,
+  maaslin_model = "abundance",
+  maaslin_args = list(),
+  maaslin_output_dir = NULL,
   min_samples_per_class = 2,
   min_samples_for_correlation = 5,
   refuse_if_underpowered = TRUE,
@@ -90,7 +96,7 @@ plot_volcano(
 
 \item{highlight_features}{Optional vector of feature names which should always be ringed in black on the volcano, and also named when label_features is TRUE, whether or not they reach the significance thresholds. They do not consume any of the max_features_to_label slots. Useful for tracking a handful of taxa or genes of interest across many comparisons. Names are matched after agglomeration, and for non-taxonomic objects either the bare Accession or the "Accession-Description" form is accepted. Default is NULL.}
 
-\item{wilcox_paired_by}{String specifying the metadata variable name for pairing samples. Has no meaning in correlation mode and is reported as ignored there. If passed and not NULL, the Mann-Whitney-Wilcoxon U-test will be paired, with samples paired by duplicate values in the wilcox_paired_by column. If the samples cannot be unambiguously paired, the test falls back to unpaired mode with a warning. Default is NULL.}
+\item{wilcox_paired_by}{String specifying the metadata variable name for pairing samples. Under stats_method = "maaslin3" it is entered as a random intercept instead, in both modes, and any repeated-measures structure is accepted (several samples per subject, or a comparison fixed per subject sampled repeatedly), not only one sample per class. Under the default statistics it has no meaning in correlation mode and is reported as ignored there. If passed and not NULL, the Mann-Whitney-Wilcoxon U-test will be paired, with samples paired by duplicate values in the wilcox_paired_by column. If the samples cannot be unambiguously paired, the test falls back to unpaired mode with a warning. Default is NULL.}
 
 \item{invertbinaryorder}{Requires a logical value. If set to TRUE, the sign of the log2 fold change is inverted, which mirrors the volcano left-to-right and swaps which class counts as "up". Default is FALSE. Has no meaning in correlation mode, where the sign of the coefficient is a property of the data, and is reported as ignored there.}
 
@@ -108,7 +114,7 @@ plot_volcano(
 
 \item{adj_pval_for_threshold}{Requires TRUE, FALSE or the string "auto". Governs **both** which p-value is plotted on the Y axis and which one pval_threshold is applied to, so that the dashed line on the figure always means what it says. When "auto", the proportion of features still below 0.05 after FDR adjustment is compared with the proportion below 0.05 before adjustment, and the adjusted p-value is used if that ratio exceeds 0.2 (the same rule plot_relabund_heatmap uses). Default is FALSE, i.e. plot and threshold the raw p-value. Whichever is chosen, the count of features passing the *other* one is still reported in the subtitle.}
 
-\item{l2fc_threshold}{Numeric value, used in binary mode only, setting the minimum absolute log2 fold change for a feature to be considered significant, i.e. the position of the two vertical dashed lines. Default is 1, meaning a two-fold difference, and it is independent of applyfilters. Features below it are never discarded, only drawn in grey. If a call written for plot_relabund_heatmap passes minl2fc instead, that value is picked up and used here, with a warning. Set to 0, or to NULL, to colour on the p-value alone, except that features whose effect size is exactly zero always stay grey.}
+\item{l2fc_threshold}{Numeric value, used in binary mode (and, under stats_method = "maaslin3", also for a continuous compareby, where it is a slope per unit and has no default: unless it is passed explicitly, features are coloured on the p-value alone), setting the minimum absolute log2 fold change for a feature to be considered significant, i.e. the position of the two vertical dashed lines. Default is 1, meaning a two-fold difference, and it is independent of applyfilters. Features below it are never discarded, only drawn in grey. If a call written for plot_relabund_heatmap passes minl2fc instead, that value is picked up and used here, with a warning. Set to 0, or to NULL, to colour on the p-value alone, except that features whose effect size is exactly zero always stay grey.}
 
 \item{corr_method}{String naming the correlation test used when compareby is continuous. Permissible values are "spearman" (the default) and "pearson". Spearman is the sensible default for abundance data: it is rank based, as the Mann-Whitney-Wilcoxon test used in binary mode is, and it does not assume normality of zero-inflated relative abundances. It is also what plot_correlation_heatmap defaults to. Ignored when compareby is categorical, or when dichotomize_continuous_compareby_threshold has turned a continuous variable into High/Low groups.}
 
@@ -168,7 +174,19 @@ plot_volcano(
 
 \item{drop_features_absent_in_all_samples}{Requires a logical value. If TRUE, features whose counts are zero in every sample of the comparison are removed before testing. Note that in correlation mode features which are *constant* across all samples (which includes, but is wider than, those that are everywhere zero) are always removed regardless of this setting, because a constant feature has no correlation with anything; the count is reported on the plot. This is arguably more correct, since such features carry no information, but it shrinks the FDR denominator and therefore makes the adjusted p-values differ from those plot_relabund_heatmap would report for the same comparison. Default is FALSE, which preserves heatmap parity.}
 
-\item{numthreads}{Numeric value accepted for signature compatibility with plot_relabund_heatmap and passed through to calculate_matrix_stats, which does not use it on the Mann-Whitney-Wilcoxon path. Default is 1.}
+\item{numthreads}{Numeric value accepted for signature compatibility with plot_relabund_heatmap and passed through to calculate_matrix_stats, which does not use it on the Mann-Whitney-Wilcoxon path. Under stats_method = "maaslin3" it is passed to MaAsLin 3 where the installed version takes a cores argument. Default is 1.}
+
+\item{stats_method}{String choosing the statistics. "JAMS" (the default) uses the Mann-Whitney-Wilcoxon U-test between two classes, or a Spearman or Pearson correlation against a continuous compareby. "maaslin3" uses MaAsLin 3 instead, through calculate_matrix_stats, on unrounded relative abundance with MaAsLin 3's own feature filters switched off, so that filtration remains exclusively that of applyfilters. It requires the optional Bioconductor package maaslin3 (BiocManager::install("maaslin3"), R 4.4 or later) and cannot be combined with normalization = "clr" or assay_for_matrix = "GeneCounts". The per-group p-value floor check (refuse_if_underpowered) does not apply to a parametric model and is replaced by a note when a group holds fewer than 10 samples. A feature whose MaAsLin 3 fit carries a warning or error, and which MaAsLin 3 therefore leaves out of its own FDR correction (no q-value), is treated the same way here: its raw p-value is kept, but it gets NA adjusted p-values and is not counted in the denominator, it is marked in the column maaslin_fit_flagged, and it is never called significant. On the volcano it is drawn grey whatever its raw p-value, and the subtitle counts such features.}
+
+\item{adjust_for}{Optional vector of metadata variable names entered as fixed-effect covariates in the MaAsLin 3 model. Only used when stats_method = "maaslin3"; the rank-based tests cannot adjust for anything, and the argument is reported as ignored there. A covariate is treated as continuous if its values can be read as numbers, take more than two distinct values and phenolabels does not declare it otherwise. Samples carrying a class_to_ignore value in a covariate are dropped, and samples with a missing value are left out of the model and counted on the plot. Default is NULL.}
+
+\item{adjust_for_sequencing_depth}{Requires a logical value. Only used when stats_method = "maaslin3". If TRUE (the default), log10 of the sequencing depth recorded in metadata(ExpObj)$TotalBasesSequenced is added to the model, as the MaAsLin 3 authors recommend, because deeper sequencing detects more features and would otherwise confound the prevalence model. For JAMS16 amplicon objects this depth is in reads rather than bases, which serves the same purpose.}
+
+\item{maaslin_model}{String naming the MaAsLin 3 model whose p-value is plotted: "abundance" (the default; a linear model of log2 abundance where the feature is present), "prevalence" (a logistic model of presence, whose coefficient is a change in log-odds), or "joint" (the combined p-value, drawn against the abundance coefficient). All three are always returned by returnstats. Only used when stats_method = "maaslin3".}
+
+\item{maaslin_args}{Named list of further arguments for maaslin3::maaslin3(), for example list(median_comparison_abundance = FALSE). Arguments that filter features, set the model terms, or set the normalization are refused with a warning. One JAMS setting is also accepted here: seed (default 2138), the random seed set immediately before each MaAsLin 3 call, because MaAsLin 3's median comparison draws random numbers; NULL leaves the generator alone. Only used when stats_method = "maaslin3". Default is list().}
+
+\item{maaslin_output_dir}{If NULL (the default), MaAsLin 3 writes to a temporary folder which is deleted afterwards. Otherwise its output files for each comparison are kept in a sub-folder of this folder, named after the comparison, together with key files mapping MaAsLin 3's placeholder codes back to JAMS names. Only used when stats_method = "maaslin3".}
 
 \item{min_samples_per_class}{Numeric value giving the minimum number of samples which must be present in each of the two classes for the comparison to be attempted at all. Values below 2 are raised to 2. Default is 2, which is the arithmetic minimum for a Mann-Whitney-Wilcoxon U-test, but note that under the other defaults nothing will actually be drawn below 4 per group, because that is where the test first becomes able to return a p-value of 0.05 at all. See refuse_if_underpowered.}
 
@@ -188,7 +206,7 @@ plot_volcano(
 
 \item{addtit}{Optional string with text to prepend to the plot title. Default is NULL.}
 
-\item{returnstats}{Requires a logical value. If TRUE, returns a named list holding the full statistics data frame for every comparison for which statistics were actually computed (all features, not only the significant ones; comparisons refused before the test was run are absent, though each is reported on its own page). Each data frame carries everything calculate_matrix_stats produced, and, when the comparison went on to be plotted, also neglog10_plotted_pval, Volcano_direction ("Up"/"Down" in binary mode, "Positive"/"Negative" in correlation mode, "NS", or "Not plotted" for features whose statistic was NA), Volcano_status (the human-readable legend label, such as "Up in Responder"), and Volcano_up_class and Volcano_down_class naming the two sides. List names are analysisname_MWW_compareby_subset_classA_vs_classB in binary mode, and analysisname_SPEA (or _PEAR) _compareby_subset_all_samples in correlation mode. Default is FALSE, in which case the function only draws.}
+\item{returnstats}{Requires a logical value. If TRUE, returns a named list holding the full statistics data frame for every comparison for which statistics were actually computed (all features, not only the significant ones; comparisons refused before the test was run are absent, though each is reported on its own page). Each data frame carries everything calculate_matrix_stats produced, and, when the comparison went on to be plotted, also neglog10_plotted_pval, Volcano_direction ("Up"/"Down" in binary mode, "Positive"/"Negative" in correlation mode, "NS", or "Not plotted" for features whose statistic was NA), Volcano_status (the human-readable legend label, such as "Up in Responder"), and Volcano_up_class and Volcano_down_class naming the two sides. List names are analysisname_MWW_compareby_subset_classA_vs_classB in binary mode, and analysisname_SPEA (or _PEAR) _compareby_subset_all_samples in correlation mode; MWW, SPEA or PEAR becomes MAASLIN3 under stats_method = "maaslin3", in which case each data frame also carries every coefficient, p-value and q-value MaAsLin 3 reported for the comparison variable (see run_maaslin3). Default is FALSE, in which case the function only draws.}
 
 \item{class_to_ignore}{String or vector specifying classes whose presence in compareby (or in subsetby) causes a sample to be dropped from that comparison. Default is "N_A".}
 
@@ -214,6 +232,14 @@ the Y axis, the thresholds, the labelling, the refusal pages and everything else
 This mirrors plot_relabund_features, which likewise switches to Spearman for a continuous
 compareby. To compare High against Low groups of a continuous variable instead of
 correlating against it, set dichotomize_continuous_compareby_threshold.
+
+With stats_method = "maaslin3" the same comparisons, on the same filtered features and
+samples, are instead modelled with MaAsLin 3 (optional Bioconductor package maaslin3), which
+can adjust for covariates (adjust_for) and for sequencing depth, and treats wilcox_paired_by
+as a random intercept. The X axis is then the MaAsLin 3 coefficient: for two classes, the
+log2 fold change of abundance where present, signed exactly like the JAMS log2 fold change;
+for a continuous compareby, the slope per unit of it. See run_maaslin3 for the details of
+how JAMS runs MaAsLin 3.
 
 Because a volcano plot is, by construction, a two-group figure, this function is far
 stricter than plot_relabund_heatmap about what it will agree to draw. Every refusal is

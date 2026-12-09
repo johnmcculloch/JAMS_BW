@@ -16,6 +16,14 @@
 #' compareby. To compare High against Low groups of a continuous variable instead of
 #' correlating against it, set dichotomize_continuous_compareby_threshold.
 #'
+#' With stats_method = "maaslin3" the same comparisons, on the same filtered features and
+#' samples, are instead modelled with MaAsLin 3 (optional Bioconductor package maaslin3), which
+#' can adjust for covariates (adjust_for) and for sequencing depth, and treats wilcox_paired_by
+#' as a random intercept. The X axis is then the MaAsLin 3 coefficient: for two classes, the
+#' log2 fold change of abundance where present, signed exactly like the JAMS log2 fold change;
+#' for a continuous compareby, the slope per unit of it. See run_maaslin3 for the details of
+#' how JAMS runs MaAsLin 3.
+#'
 #' Because a volcano plot is, by construction, a two-group figure, this function is far
 #' stricter than plot_relabund_heatmap about what it will agree to draw. Every refusal is
 #' both logged (flog.warn) and, by default, written as a full page into the current graphics
@@ -52,7 +60,7 @@
 
 #' @param highlight_features Optional vector of feature names which should always be ringed in black on the volcano, and also named when label_features is TRUE, whether or not they reach the significance thresholds. They do not consume any of the max_features_to_label slots. Useful for tracking a handful of taxa or genes of interest across many comparisons. Names are matched after agglomeration, and for non-taxonomic objects either the bare Accession or the "Accession-Description" form is accepted. Default is NULL.
 
-#' @param wilcox_paired_by String specifying the metadata variable name for pairing samples. Has no meaning in correlation mode and is reported as ignored there. If passed and not NULL, the Mann-Whitney-Wilcoxon U-test will be paired, with samples paired by duplicate values in the wilcox_paired_by column. If the samples cannot be unambiguously paired, the test falls back to unpaired mode with a warning. Default is NULL.
+#' @param wilcox_paired_by String specifying the metadata variable name for pairing samples. Under stats_method = "maaslin3" it is entered as a random intercept instead, in both modes, and any repeated-measures structure is accepted (several samples per subject, or a comparison fixed per subject sampled repeatedly), not only one sample per class. Under the default statistics it has no meaning in correlation mode and is reported as ignored there. If passed and not NULL, the Mann-Whitney-Wilcoxon U-test will be paired, with samples paired by duplicate values in the wilcox_paired_by column. If the samples cannot be unambiguously paired, the test falls back to unpaired mode with a warning. Default is NULL.
 
 #' @param invertbinaryorder Requires a logical value. If set to TRUE, the sign of the log2 fold change is inverted, which mirrors the volcano left-to-right and swaps which class counts as "up". Default is FALSE. Has no meaning in correlation mode, where the sign of the coefficient is a property of the data, and is reported as ignored there.
 
@@ -70,7 +78,7 @@
 
 #' @param adj_pval_for_threshold Requires TRUE, FALSE or the string "auto". Governs **both** which p-value is plotted on the Y axis and which one pval_threshold is applied to, so that the dashed line on the figure always means what it says. When "auto", the proportion of features still below 0.05 after FDR adjustment is compared with the proportion below 0.05 before adjustment, and the adjusted p-value is used if that ratio exceeds 0.2 (the same rule plot_relabund_heatmap uses). Default is FALSE, i.e. plot and threshold the raw p-value. Whichever is chosen, the count of features passing the *other* one is still reported in the subtitle.
 
-#' @param l2fc_threshold Numeric value, used in binary mode only, setting the minimum absolute log2 fold change for a feature to be considered significant, i.e. the position of the two vertical dashed lines. Default is 1, meaning a two-fold difference, and it is independent of applyfilters. Features below it are never discarded, only drawn in grey. If a call written for plot_relabund_heatmap passes minl2fc instead, that value is picked up and used here, with a warning. Set to 0, or to NULL, to colour on the p-value alone, except that features whose effect size is exactly zero always stay grey.
+#' @param l2fc_threshold Numeric value, used in binary mode (and, under stats_method = "maaslin3", also for a continuous compareby, where it is a slope per unit and has no default: unless it is passed explicitly, features are coloured on the p-value alone), setting the minimum absolute log2 fold change for a feature to be considered significant, i.e. the position of the two vertical dashed lines. Default is 1, meaning a two-fold difference, and it is independent of applyfilters. Features below it are never discarded, only drawn in grey. If a call written for plot_relabund_heatmap passes minl2fc instead, that value is picked up and used here, with a warning. Set to 0, or to NULL, to colour on the p-value alone, except that features whose effect size is exactly zero always stay grey.
 
 #' @param corr_method String naming the correlation test used when compareby is continuous. Permissible values are "spearman" (the default) and "pearson". Spearman is the sensible default for abundance data: it is rank based, as the Mann-Whitney-Wilcoxon test used in binary mode is, and it does not assume normality of zero-inflated relative abundances. It is also what plot_correlation_heatmap defaults to. Ignored when compareby is categorical, or when dichotomize_continuous_compareby_threshold has turned a continuous variable into High/Low groups.
 
@@ -130,7 +138,13 @@
 
 #' @param drop_features_absent_in_all_samples Requires a logical value. If TRUE, features whose counts are zero in every sample of the comparison are removed before testing. Note that in correlation mode features which are *constant* across all samples (which includes, but is wider than, those that are everywhere zero) are always removed regardless of this setting, because a constant feature has no correlation with anything; the count is reported on the plot. This is arguably more correct, since such features carry no information, but it shrinks the FDR denominator and therefore makes the adjusted p-values differ from those plot_relabund_heatmap would report for the same comparison. Default is FALSE, which preserves heatmap parity.
 
-#' @param numthreads Numeric value accepted for signature compatibility with plot_relabund_heatmap and passed through to calculate_matrix_stats, which does not use it on the Mann-Whitney-Wilcoxon path. Default is 1.
+#' @param numthreads Numeric value accepted for signature compatibility with plot_relabund_heatmap and passed through to calculate_matrix_stats, which does not use it on the Mann-Whitney-Wilcoxon path. Under stats_method = "maaslin3" it is passed to MaAsLin 3 where the installed version takes a cores argument. Default is 1.
+#' @param stats_method String choosing the statistics. "JAMS" (the default) uses the Mann-Whitney-Wilcoxon U-test between two classes, or a Spearman or Pearson correlation against a continuous compareby. "maaslin3" uses MaAsLin 3 instead, through calculate_matrix_stats, on unrounded relative abundance with MaAsLin 3's own feature filters switched off, so that filtration remains exclusively that of applyfilters. It requires the optional Bioconductor package maaslin3 (BiocManager::install("maaslin3"), R 4.4 or later) and cannot be combined with normalization = "clr" or assay_for_matrix = "GeneCounts". The per-group p-value floor check (refuse_if_underpowered) does not apply to a parametric model and is replaced by a note when a group holds fewer than 10 samples. A feature whose MaAsLin 3 fit carries a warning or error, and which MaAsLin 3 therefore leaves out of its own FDR correction (no q-value), is treated the same way here: its raw p-value is kept, but it gets NA adjusted p-values and is not counted in the denominator, it is marked in the column maaslin_fit_flagged, and it is never called significant. On the volcano it is drawn grey whatever its raw p-value, and the subtitle counts such features.
+#' @param adjust_for Optional vector of metadata variable names entered as fixed-effect covariates in the MaAsLin 3 model. Only used when stats_method = "maaslin3"; the rank-based tests cannot adjust for anything, and the argument is reported as ignored there. A covariate is treated as continuous if its values can be read as numbers, take more than two distinct values and phenolabels does not declare it otherwise. Samples carrying a class_to_ignore value in a covariate are dropped, and samples with a missing value are left out of the model and counted on the plot. Default is NULL.
+#' @param adjust_for_sequencing_depth Requires a logical value. Only used when stats_method = "maaslin3". If TRUE (the default), log10 of the sequencing depth recorded in metadata(ExpObj)$TotalBasesSequenced is added to the model, as the MaAsLin 3 authors recommend, because deeper sequencing detects more features and would otherwise confound the prevalence model. For JAMS16 amplicon objects this depth is in reads rather than bases, which serves the same purpose.
+#' @param maaslin_model String naming the MaAsLin 3 model whose p-value is plotted: "abundance" (the default; a linear model of log2 abundance where the feature is present), "prevalence" (a logistic model of presence, whose coefficient is a change in log-odds), or "joint" (the combined p-value, drawn against the abundance coefficient). All three are always returned by returnstats. Only used when stats_method = "maaslin3".
+#' @param maaslin_args Named list of further arguments for maaslin3::maaslin3(), for example list(median_comparison_abundance = FALSE). Arguments that filter features, set the model terms, or set the normalization are refused with a warning. One JAMS setting is also accepted here: seed (default 2138), the random seed set immediately before each MaAsLin 3 call, because MaAsLin 3's median comparison draws random numbers; NULL leaves the generator alone. Only used when stats_method = "maaslin3". Default is list().
+#' @param maaslin_output_dir If NULL (the default), MaAsLin 3 writes to a temporary folder which is deleted afterwards. Otherwise its output files for each comparison are kept in a sub-folder of this folder, named after the comparison, together with key files mapping MaAsLin 3's placeholder codes back to JAMS names. Only used when stats_method = "maaslin3".
 
 #' @param min_samples_per_class Numeric value giving the minimum number of samples which must be present in each of the two classes for the comparison to be attempted at all. Values below 2 are raised to 2. Default is 2, which is the arithmetic minimum for a Mann-Whitney-Wilcoxon U-test, but note that under the other defaults nothing will actually be drawn below 4 per group, because that is where the test first becomes able to return a p-value of 0.05 at all. See refuse_if_underpowered.
 
@@ -150,7 +164,7 @@
 
 #' @param addtit Optional string with text to prepend to the plot title. Default is NULL.
 
-#' @param returnstats Requires a logical value. If TRUE, returns a named list holding the full statistics data frame for every comparison for which statistics were actually computed (all features, not only the significant ones; comparisons refused before the test was run are absent, though each is reported on its own page). Each data frame carries everything calculate_matrix_stats produced, and, when the comparison went on to be plotted, also neglog10_plotted_pval, Volcano_direction ("Up"/"Down" in binary mode, "Positive"/"Negative" in correlation mode, "NS", or "Not plotted" for features whose statistic was NA), Volcano_status (the human-readable legend label, such as "Up in Responder"), and Volcano_up_class and Volcano_down_class naming the two sides. List names are analysisname_MWW_compareby_subset_classA_vs_classB in binary mode, and analysisname_SPEA (or _PEAR) _compareby_subset_all_samples in correlation mode. Default is FALSE, in which case the function only draws.
+#' @param returnstats Requires a logical value. If TRUE, returns a named list holding the full statistics data frame for every comparison for which statistics were actually computed (all features, not only the significant ones; comparisons refused before the test was run are absent, though each is reported on its own page). Each data frame carries everything calculate_matrix_stats produced, and, when the comparison went on to be plotted, also neglog10_plotted_pval, Volcano_direction ("Up"/"Down" in binary mode, "Positive"/"Negative" in correlation mode, "NS", or "Not plotted" for features whose statistic was NA), Volcano_status (the human-readable legend label, such as "Up in Responder"), and Volcano_up_class and Volcano_down_class naming the two sides. List names are analysisname_MWW_compareby_subset_classA_vs_classB in binary mode, and analysisname_SPEA (or _PEAR) _compareby_subset_all_samples in correlation mode; MWW, SPEA or PEAR becomes MAASLIN3 under stats_method = "maaslin3", in which case each data frame also carries every coefficient, p-value and q-value MaAsLin 3 reported for the comparison variable (see run_maaslin3). Default is FALSE, in which case the function only draws.
 
 #' @param class_to_ignore String or vector specifying classes whose presence in compareby (or in subsetby) causes a sample to be dropped from that comparison. Default is "N_A".
 
@@ -160,7 +174,7 @@
 
 #' @export
 
-plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes_to_compare = NULL, dichotomize_continuous_compareby_threshold = NULL, subsetby = NULL, samplesToKeep = NULL, featuresToKeep = NULL, only_allow_CSBs = FALSE, highlight_features = NULL, wilcox_paired_by = NULL, invertbinaryorder = FALSE, applyfilters = "light", featcutoff = NULL, GenomeCompletenessCutoff = NULL, use_checkM2_style_GenomeCompleteness = TRUE, discard_SDoverMean_below = NULL, pval_threshold = 0.05, adj_pval_for_threshold = FALSE, l2fc_threshold = 1, corr_method = "spearman", corr_threshold = 0.4, label_features = TRUE, label_pval_threshold = NULL, label_l2fc_threshold = NULL, label_corr_threshold = NULL, max_features_to_label = 30, label_fontsize = NULL, label_wrap_width = 24, max_label_nchar = 80, no_underscores = FALSE, point_size = NULL, point_alpha = 0.7, use_class_colours = TRUE, cdict = NULL, up_colour = NULL, down_colour = NULL, nonsignificant_colour = "grey70", show_threshold_lines = TRUE, cap_l2fc_at = NULL, cap_neglog10p_at = NULL, rescale_axis_quantiles = c(0, 0.99), fun_for_l2fc = "geom_mean", assay_for_matrix = "BaseCounts", normalization = "relabund", PPM_normalize_to_bases_sequenced = TRUE, statsonlog = FALSE, ignoreunclassified = TRUE, drop_features_absent_in_all_samples = FALSE, numthreads = 1, min_samples_per_class = 2, min_samples_for_correlation = 5, refuse_if_underpowered = TRUE, min_features_for_volcano = 3, max_pairwise_comparisons = 10, max_total_pages = 200, plot_when_nothing_significant = TRUE, report_failures_on_device = TRUE, addtit = NULL, returnstats = FALSE, class_to_ignore = "N_A", ...){
+plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes_to_compare = NULL, dichotomize_continuous_compareby_threshold = NULL, subsetby = NULL, samplesToKeep = NULL, featuresToKeep = NULL, only_allow_CSBs = FALSE, highlight_features = NULL, wilcox_paired_by = NULL, invertbinaryorder = FALSE, applyfilters = "light", featcutoff = NULL, GenomeCompletenessCutoff = NULL, use_checkM2_style_GenomeCompleteness = TRUE, discard_SDoverMean_below = NULL, pval_threshold = 0.05, adj_pval_for_threshold = FALSE, l2fc_threshold = 1, corr_method = "spearman", corr_threshold = 0.4, label_features = TRUE, label_pval_threshold = NULL, label_l2fc_threshold = NULL, label_corr_threshold = NULL, max_features_to_label = 30, label_fontsize = NULL, label_wrap_width = 24, max_label_nchar = 80, no_underscores = FALSE, point_size = NULL, point_alpha = 0.7, use_class_colours = TRUE, cdict = NULL, up_colour = NULL, down_colour = NULL, nonsignificant_colour = "grey70", show_threshold_lines = TRUE, cap_l2fc_at = NULL, cap_neglog10p_at = NULL, rescale_axis_quantiles = c(0, 0.99), fun_for_l2fc = "geom_mean", assay_for_matrix = "BaseCounts", normalization = "relabund", PPM_normalize_to_bases_sequenced = TRUE, statsonlog = FALSE, ignoreunclassified = TRUE, drop_features_absent_in_all_samples = FALSE, numthreads = 1, stats_method = "JAMS", adjust_for = NULL, adjust_for_sequencing_depth = TRUE, maaslin_model = "abundance", maaslin_args = list(), maaslin_output_dir = NULL, min_samples_per_class = 2, min_samples_for_correlation = 5, refuse_if_underpowered = TRUE, min_features_for_volcano = 3, max_pairwise_comparisons = 10, max_total_pages = 200, plot_when_nothing_significant = TRUE, report_failures_on_device = TRUE, addtit = NULL, returnstats = FALSE, class_to_ignore = "N_A", ...){
 
     set.seed(2138)
 
@@ -317,7 +331,9 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
     #Coerce the logical switches. A string such as "yes" would otherwise reach if() and abort,
     #and for report_failures_on_device that would turn a graceful refusal into a hard failure.
     #Arguments which default to TRUE keep that default on unreadable input; the rest default to FALSE.
-    for (lgl_true in c("label_features", "use_class_colours", "show_threshold_lines", "ignoreunclassified", "refuse_if_underpowered", "plot_when_nothing_significant", "report_failures_on_device", "use_checkM2_style_GenomeCompleteness", "PPM_normalize_to_bases_sequenced")){
+    #Recorded before the coercion below, which assigns to the argument and would make missing() FALSE
+    adjust_depth_given <- !missing(adjust_for_sequencing_depth)
+    for (lgl_true in c("label_features", "use_class_colours", "show_threshold_lines", "ignoreunclassified", "refuse_if_underpowered", "plot_when_nothing_significant", "report_failures_on_device", "use_checkM2_style_GenomeCompleteness", "PPM_normalize_to_bases_sequenced", "adjust_for_sequencing_depth")){
         assign(lgl_true, !isFALSE(suppressWarnings(as.logical(get(lgl_true))[1])))
     }
     for (lgl_false in c("only_allow_CSBs", "invertbinaryorder", "no_underscores", "statsonlog", "drop_features_absent_in_all_samples", "returnstats")){
@@ -328,6 +344,11 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
     #This is what makes a heatmap call redirectable here without editing: minl2fc and
     #showonlypbelow mean something on a volcano, they just mean "where the line goes"
     #rather than "which features are discarded".
+    #Whether the user chose the effect-size threshold, rather than inheriting the default.
+    #Needed under stats_method = "maaslin3" with a continuous compareby, where the effect size
+    #is a per-unit slope and the binary default of 1 has no meaning.
+    l2fc_threshold_explicit <- !missing(l2fc_threshold)
+
     dots <- list(...)
     dotargs <- names(dots)
     if (is.null(dotargs)){
@@ -341,6 +362,7 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
     if (("minl2fc" %in% names(dots)) && !is.null(dots$minl2fc)){
         if (missing(l2fc_threshold)){
             l2fc_threshold <- as.numeric(dots$minl2fc)
+            l2fc_threshold_explicit <- TRUE
             flog.warn(paste0("minl2fc = ", l2fc_threshold, " was passed. On a volcano, features are never discarded by effect size, so this is being used as l2fc_threshold, i.e. the position of the vertical significance lines."))
         } else {
             flog.warn("Both minl2fc and l2fc_threshold were passed. l2fc_threshold wins.")
@@ -425,6 +447,62 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
     if (!(normalization %in% c("relabund", "clr"))){
         stop("normalization must be either \"relabund\" or \"clr\" (\"compositions\" is accepted as a synonym of \"clr\").")
     }
+
+    #### Which statistics engine ####
+    #"JAMS" is the original behaviour: Mann-Whitney-Wilcoxon between two classes, Spearman or
+    #Pearson against a continuous compareby. "maaslin3" hands the same comparison, on the same
+    #filtered features and samples, to MaAsLin 3 through calculate_matrix_stats, which can also
+    #adjust for covariates (adjust_for), sequencing depth, and pairing (as a random intercept).
+    stats_method <- as.character(stats_method)[1]
+    if (is.na(stats_method) || !(tolower(stats_method) %in% c("jams", "maaslin3"))){
+        stop("stats_method must be \"JAMS\" (the default: Mann-Whitney-Wilcoxon, or Spearman/Pearson for a continuous compareby) or \"maaslin3\".")
+    }
+    use_maaslin <- (tolower(stats_method) == "maaslin3")
+    if (!(length(maaslin_model) == 1) || !(maaslin_model %in% c("abundance", "prevalence", "joint"))){
+        stop("maaslin_model must be \"abundance\", \"prevalence\" or \"joint\".")
+    }
+    if (is.null(maaslin_args)){
+        maaslin_args <- list()
+    }
+    if (!is.list(maaslin_args)){
+        stop("maaslin_args must be a named list, for example list(standardize = TRUE).")
+    }
+    adjust_for <- unique(as.character(adjust_for))
+    if (!use_maaslin){
+        inert_maaslin <- character(0)
+        if (length(adjust_for) > 0){
+            inert_maaslin <- c(inert_maaslin, "adjust_for")
+        }
+        if (length(maaslin_args) > 0){
+            inert_maaslin <- c(inert_maaslin, "maaslin_args")
+        }
+        if (!is.null(maaslin_output_dir)){
+            inert_maaslin <- c(inert_maaslin, "maaslin_output_dir")
+        }
+        if (!missing(maaslin_model)){
+            inert_maaslin <- c(inert_maaslin, "maaslin_model")
+        }
+        if (adjust_depth_given){
+            inert_maaslin <- c(inert_maaslin, "adjust_for_sequencing_depth")
+        }
+        if (length(inert_maaslin) > 0){
+            flog.warn(paste0("plot_volcano: ", paste0(inert_maaslin, collapse = ", "), " only apply when stats_method = \"maaslin3\", and are being IGNORED. The default rank-based tests cannot adjust for covariates."))
+        }
+        adjust_for <- character(0)
+    } else {
+        #A CLR matrix has no zeros, and MaAsLin 3's prevalence model reads every value at or
+        #below zero as an absence; GeneCounts is a count of genes, not an abundance.
+        if (normalization == "clr"){
+            stop("stats_method = \"maaslin3\" cannot be combined with normalization = \"clr\". MaAsLin 3 applies its own log transform to relative abundances and models presence and absence separately, which needs zeros to mean absent; a centred log-ratio has none. Use normalization = \"relabund\" (the default).")
+        }
+        if (assay_for_matrix == "GeneCounts"){
+            stop("stats_method = \"maaslin3\" cannot be combined with assay_for_matrix = \"GeneCounts\", which counts genes rather than measuring abundance. Use assay_for_matrix = \"BaseCounts\" (the default).")
+        }
+        clash <- intersect(adjust_for, c(compareby, wilcox_paired_by))
+        if (length(clash) > 0){
+            stop(paste0("adjust_for cannot contain the comparison variable or the pairing variable (", paste0(clash, collapse = ", "), ")."))
+        }
+    }
     #Clamp the numeric knobs. as.numeric() on rubbish yields NA, which would later reach an
     #if() as a missing value and abort before any explanatory page could be drawn, so fall
     #back to the documented default rather than propagating the NA.
@@ -481,7 +559,7 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
 
     available_vars <- colnames(colData(ExpObj))
     missing_vars <- character(0)
-    for (argname in c("compareby", "subsetby", "wilcox_paired_by")){
+    for (argname in c("compareby", "subsetby", "wilcox_paired_by", if (use_maaslin) "adjust_for" else NULL)){
         thisvar <- get(argname)
         if (!is.null(thisvar) && is.character(thisvar) && (length(thisvar) > 0)){
             absent <- setdiff(thisvar[!is.na(thisvar)], available_vars)
@@ -492,6 +570,12 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
     }
     if (length(missing_vars) > 0){
         report_refusal(headline = "NO VOLCANO PLOT WAS DRAWN", reasons = c(paste0("The following metadata variable(s) named in the call are not present in the SummarizedExperiment object: ", paste0(missing_vars, collapse = "; "), "."), paste0("Variables available are: ", paste0(available_vars, collapse = ", "), ".")), advice = "Check the spelling against colnames(colData(ExpObj)). Note that JAMS metadata column names may contain spaces, so a name copied from a make.names()-mangled data frame will not match.")
+
+        return(invisible(NULL))
+    }
+
+    if (use_maaslin && !requireNamespace("maaslin3", quietly = TRUE)){
+        report_refusal(headline = "NO VOLCANO PLOT WAS DRAWN", reasons = c("stats_method = \"maaslin3\" was requested, but the maaslin3 package is not installed.", "MaAsLin 3 is an optional JAMS dependency, distributed through Bioconductor, and it needs R 4.4 or later."), advice = "Install it with BiocManager::install(\"maaslin3\"), or use stats_method = \"JAMS\" (the default).")
 
         return(invisible(NULL))
     }
@@ -530,7 +614,9 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
     #### Vet the object                                             ####
     ####################################################################
 
-    variables_to_fix <- c(compareby, subsetby)
+    #Under MaAsLin 3 the covariates are model terms, so samples carrying class_to_ignore in any
+    #of them are dropped here, before any group size is counted, rather than inside the model.
+    variables_to_fix <- c(compareby, subsetby, adjust_for)
 
     obj <- ExpObjVetting(ExpObj = ExpObj, samplesToKeep = samplesToKeep, featuresToKeep = featuresToKeep, only_allow_CSBs = only_allow_CSBs, glomby = glomby, variables_to_fix = variables_to_fix, class_to_ignore = class_to_ignore)
 
@@ -539,6 +625,12 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
         analysisname <- glomby
     } else {
         analysisname <- analysis
+    }
+
+    #Sequencing depth, read once from the vetted object, for MaAsLin 3's depth covariate
+    depth_vec <- NULL
+    if (use_maaslin && adjust_for_sequencing_depth){
+        depth_vec <- get_sequencing_depth(SEobj = obj)
     }
 
     #This runs before the mode is known, so it can only enforce the looser of the two
@@ -598,7 +690,11 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
         #so correlating (rather than refusing) is the behaviour consistent with the rest of JAMS.
         volcano_mode <- "correlation"
         flog.info(paste0("Comparison variable \"", compareby, "\" holds continuous data: its ", length(cb_usable), " usable values are all numeric and span ", cb_n_distinct, " distinct values (from ", signif(min(as.numeric(cb_usable)), 4), " to ", signif(max(as.numeric(cb_usable)), 4), ")."))
-        flog.info(paste0("Switching to correlation mode: each feature will be correlated against \"", compareby, "\" with a two-sided ", corr_method, " test, and the X axis of the volcano will be the correlation coefficient rather than a log2 fold change. To compare High against Low groups instead, set dichotomize_continuous_compareby_threshold (a number, \"median\", or any function returning one number); to treat the distinct numeric values as categories, set it to FALSE."))
+        if (use_maaslin){
+            flog.info(paste0("Switching to association mode: MaAsLin 3 will model each feature against \"", compareby, "\" as a numeric slope, and the X axis of the volcano will be the MaAsLin 3 coefficient, i.e. the change per unit of \"", compareby, "\". To compare High against Low groups instead, set dichotomize_continuous_compareby_threshold (a number, \"median\", or any function returning one number); to treat the distinct numeric values as categories, set it to FALSE."))
+        } else {
+            flog.info(paste0("Switching to correlation mode: each feature will be correlated against \"", compareby, "\" with a two-sided ", corr_method, " test, and the X axis of the volcano will be the correlation coefficient rather than a log2 fold change. To compare High against Low groups instead, set dichotomize_continuous_compareby_threshold (a number, \"median\", or any function returning one number); to treat the distinct numeric values as categories, set it to FALSE."))
+        }
 
         #Several arguments only mean something for a two-group contrast. Say so rather than
         #letting the user believe they took effect.
@@ -607,7 +703,9 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
             inert <- c(inert, "classes_to_compare")
             classes_to_compare <- NULL
         }
-        if (!is.null(wilcox_paired_by)){
+        #Under MaAsLin 3 the pairing variable is a random intercept, which is just as meaningful
+        #for repeated measures against a continuous variable as for two groups, so it is kept.
+        if (!is.null(wilcox_paired_by) && !use_maaslin){
             inert <- c(inert, "wilcox_paired_by")
             wilcox_paired_by <- NULL
         }
@@ -617,8 +715,11 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
         if (!identical(fun_for_l2fc, "geom_mean")){
             inert <- c(inert, "fun_for_l2fc")
         }
-        if (!is.null(l2fc_threshold)){
+        if (!use_maaslin && l2fc_threshold_explicit){
             inert <- c(inert, "l2fc_threshold (use corr_threshold in correlation mode)")
+        }
+        if (use_maaslin && (!missing(corr_method) || !missing(corr_threshold) || !is.null(label_corr_threshold))){
+            inert <- c(inert, "corr_method, corr_threshold and label_corr_threshold (MaAsLin 3 reports a slope, not a correlation coefficient; use l2fc_threshold)")
         }
         if (length(inert) > 0){
             flog.warn(paste0("In correlation mode the following argument(s) have no meaning and are being ignored: ", paste0(inert, collapse = ", "), "."))
@@ -691,11 +792,26 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
     #arguments in their own right, with their own defaults, and are deliberately NOT derived
     #from applyfilters: a filtration preset decides which features are real, not which ones
     #count as different. Setting either to 0 colours on the p-value alone.
-    flog.info(paste0("Significance cut-offs for this volcano: ", if (volcano_mode == "correlation") paste0("absolute ", corr_method, " coefficient >= ", round(corr_threshold, 3)) else paste0("absolute log2 fold change >= ", round(l2fc_threshold, 3)), ", and ", if (isTRUE(adj_pval_for_threshold)) "FDR-adjusted p" else "p", " <= ", pval_threshold, ". Features falling short of these are NOT discarded; they are drawn in grey as non-significant."))
-
     #From here on, a single pair of names carries whichever effect size this call is using,
     #so that everything downstream of the statistics is shared between the two modes.
-    if (volcano_mode == "correlation"){
+    if (use_maaslin){
+        coef_name <- if (maaslin_model == "prevalence") "MaAsLin 3 prevalence coefficient (log-odds)" else "MaAsLin 3 abundance coefficient (log2)"
+        if (volcano_mode == "correlation"){
+            effect_axis_name <- paste0(coef_name, " per unit of ", compareby)
+            #A per-unit slope has no universal threshold (per year of age, per mg/dl...), so the
+            #binary default of 1 is not carried over. An explicit l2fc_threshold is honoured.
+            if (l2fc_threshold_explicit){
+                effect_threshold <- l2fc_threshold
+            } else {
+                effect_threshold <- 0
+                flog.info(paste0("MaAsLin 3 association mode: the effect size is a slope per unit of \"", compareby, "\", for which no default threshold makes sense, so features are coloured on the p-value alone. Set l2fc_threshold explicitly to draw effect-size lines."))
+            }
+        } else {
+            effect_axis_name <- coef_name
+            effect_threshold <- l2fc_threshold
+        }
+        effect_size_name <- effect_axis_name
+    } else if (volcano_mode == "correlation"){
         effect_threshold <- corr_threshold
         effect_axis_name <- if (corr_method == "spearman") "Spearman rho" else "Pearson r"
         effect_size_name <- effect_axis_name
@@ -705,6 +821,9 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
         effect_axis_name <- "log2 fold change"
     }
 
+    flog.info(paste0("Significance cut-offs for this volcano: absolute ", effect_axis_name, " >= ", round(effect_threshold, 3), ", and ", if (isTRUE(adj_pval_for_threshold)) "FDR-adjusted p" else "p", " <= ", pval_threshold, ". Features falling short of these are NOT discarded; they are drawn in grey as non-significant."))
+
+    label_l2fc_threshold_user <- label_l2fc_threshold
     if (is.null(label_pval_threshold)){
         label_pval_threshold <- pval_threshold
     }
@@ -714,7 +833,11 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
     if (is.null(label_corr_threshold)){
         label_corr_threshold <- corr_threshold
     }
-    label_effect_threshold <- if (volcano_mode == "correlation") label_corr_threshold else label_l2fc_threshold
+    if (use_maaslin && (volcano_mode == "correlation")){
+        label_effect_threshold <- if (is.null(label_l2fc_threshold_user)) effect_threshold else label_l2fc_threshold_user
+    } else {
+        label_effect_threshold <- if (volcano_mode == "correlation") label_corr_threshold else label_l2fc_threshold
+    }
 
     if (assay_for_matrix == "GeneCounts"){
         flog.warn("Counts matrix used for the volcano will represent the *number of genes* for each feature, rather than its relative abundance. For using relative abundance (the default), set assay_for_matrix = \"BaseCounts\"")
@@ -723,7 +846,10 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
     } else {
         hmtypemsg <- if (normalization == "clr") "CLR-transformed Volcano Plot" else "Relative Abundance Volcano Plot"
         if (volcano_mode == "correlation"){
-            hmtypemsg <- sub("Volcano Plot", "Correlation Volcano Plot", hmtypemsg)
+            hmtypemsg <- sub("Volcano Plot", if (use_maaslin) "Association Volcano Plot" else "Correlation Volcano Plot", hmtypemsg)
+        }
+        if (use_maaslin){
+            hmtypemsg <- paste0(hmtypemsg, " (MaAsLin 3)")
         }
 
         #Obtain a "global" list of features so that the same feature universe is used within every subset.
@@ -894,6 +1020,12 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
             next
         }
         countmat <- as.matrix(assays(currobj)[[wanted_assay]])
+        #MaAsLin 3 gets the same features and samples, but unrounded: the PPM assay is rounded
+        #to whole PPM, which turns real sub-0.5 PPM signal into zeros that MaAsLin 3's prevalence
+        #model would read as absences. Same numerator and denominator, no rounding.
+        if (use_maaslin){
+            countmat <- get_unrounded_PPM_matrix(SEobj = currobj, PPM_normalize_to_bases_sequenced = PPM_normalize_to_bases_sequenced)[rownames(countmat), colnames(countmat), drop = FALSE]
+        }
         #A raw (un-normalized) copy is kept purely so that "absent from every sample" can be
         #judged on counts rather than on a CLR value, for which zero means nothing of the sort.
         can_judge_absence <- ("BaseCounts" %in% names(assays(currobj)))
@@ -994,6 +1126,13 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
                 n2 <- n_used
                 paired_possible <- FALSE
                 paired_in_use <- FALSE
+                #Under MaAsLin 3, repeated measures against a continuous variable are handled by a
+                #random intercept for the pairing (subject) variable.
+                if (use_maaslin && !is.null(wilcox_paired_by)){
+                    classesdf$wilcox_pairs <- as.character(colData(currobj)[pairsamples, wilcox_paired_by])
+                    paired_possible <- TRUE
+                    paired_in_use <- TRUE
+                }
                 numeric_class_labels <- FALSE
                 discretenames <- c(NA_character_, NA_character_)
                 display_names <- c(NA_character_, NA_character_)
@@ -1010,7 +1149,11 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
                     nothing_was_drawn_reasons <- c(nothing_was_drawn_reasons, thisreason)
                     next
                 }
-                flog.info(paste0("Correlating ", nrow(countmat), " feature(s) against \"", compareby, "\" over ", n_used, " sample(s) with a two-sided ", corr_method, " test."))
+                if (use_maaslin){
+                    flog.info(paste0("Modelling ", nrow(countmat), " feature(s) against \"", compareby, "\" over ", n_used, " sample(s) with MaAsLin 3."))
+                } else {
+                    flog.info(paste0("Correlating ", nrow(countmat), " feature(s) against \"", compareby, "\" over ", n_used, " sample(s) with a two-sided ", corr_method, " test."))
+                }
 
             } else {
 
@@ -1026,7 +1169,7 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
 
             #### Sanity check: enough samples in each class ####
             if (min(n1, n2) < min_samples_per_class){
-                thisreason <- paste0("For ", where_label, " there are ", n1, " sample(s) in \"", thispair[1], "\" and ", n2, " in \"", thispair[2], "\", and at least ", min_samples_per_class, " are needed in each class for a Mann-Whitney-Wilcoxon U-test.")
+                thisreason <- paste0("For ", where_label, " there are ", n1, " sample(s) in \"", thispair[1], "\" and ", n2, " in \"", thispair[2], "\", and at least ", min_samples_per_class, " are needed in each class for ", if (use_maaslin) "a MaAsLin 3 model" else "a Mann-Whitney-Wilcoxon U-test", ".")
                 report_refusal(headline = paste0("NO VOLCANO PLOT FOR ", toupper(where_label)), reasons = thisreason, advice = "Widen samplesToKeep, merge classes, or choose a different comparison.")
                 nothing_was_drawn_reasons <- c(nothing_was_drawn_reasons, thisreason)
                 next
@@ -1037,9 +1180,22 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
             #whether the test will actually be paired, and the paired and unpaired tests have
             #very different p-value floors.
             pair_pt <- colData(currobj)[pairsamples, , drop = FALSE]
-            classesdf <- make_classes_df(curr_pt = pair_pt, compareby = compareby, wilcox_paired_by = wilcox_paired_by)
-            paired_possible <- !is.null(wilcox_paired_by)
-            paired_in_use <- ("wilcox_pairs" %in% colnames(classesdf))
+            if (use_maaslin){
+                #A random intercept needs no one-sample-per-class pairing: any repeated-measures
+                #structure will do (several samples per mouse, or a treatment fixed per mouse sampled
+                #at several timepoints). make_classes_df's pairing, which exists for the signed-rank
+                #test, would reject or scramble such designs, so the grouping column is added directly.
+                classesdf <- make_classes_df(curr_pt = pair_pt, compareby = compareby, wilcox_paired_by = NULL)
+                paired_possible <- !is.null(wilcox_paired_by)
+                if (paired_possible){
+                    classesdf$wilcox_pairs <- as.character(pair_pt[rownames(classesdf), wilcox_paired_by])
+                }
+                paired_in_use <- paired_possible
+            } else {
+                classesdf <- make_classes_df(curr_pt = pair_pt, compareby = compareby, wilcox_paired_by = wilcox_paired_by)
+                paired_possible <- !is.null(wilcox_paired_by)
+                paired_in_use <- ("wilcox_pairs" %in% colnames(classesdf))
+            }
 
             #make_classes_df reorders rows when pairing, and can emit NA rows if the pairing
             #is degenerate. Trust it as the record of what will be tested, rather than the
@@ -1083,7 +1239,9 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
                 next
             }
 
-            if (paired_in_use){
+            if (paired_in_use && use_maaslin){
+                flog.info(paste0("MaAsLin 3 model of ", display_names[1], " against ", display_names[2], " will carry a random intercept for each value of ", wilcox_paired_by, " (MaAsLin 3 has no paired test as such)."))
+            } else if (paired_in_use){
                 flog.info(paste0("Mann-Whitney-Wilcoxon test between ", display_names[1], " and ", display_names[2], " will be paired by ", wilcox_paired_by))
             } else if (paired_possible){
                 flog.warn(paste0("Pairing by \"", wilcox_paired_by, "\" was requested but could not be established for ", where_label, ". Running the UNPAIRED test."))
@@ -1118,6 +1276,12 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
                 minp_floor <- min_attainable_wilcox_p(n1 = n1, n2 = n2, paired = paired_in_use)
             }
             floor_name <- "p-value"
+            #MaAsLin 3 is a parametric model: it has no attainable-p floor, and will happily return
+            #a tiny p-value from three samples per group. The floor check therefore does not apply;
+            #a small-n note takes its place below.
+            if (use_maaslin){
+                minp_floor <- 0
+            }
 
             underpowered_msg <- NULL
             if (minp_floor > pval_threshold){
@@ -1161,7 +1325,13 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
             }
 
             smalln_msg <- NULL
-            if (volcano_mode == "correlation" && (n_used < 10)){
+            if (use_maaslin){
+                smallest_n <- if (volcano_mode == "correlation") n_used else min(n1, n2)
+                if (smallest_n < 10){
+                    smalln_msg <- paste0("NOTE: ", if (volcano_mode == "correlation") paste0("only ", n_used, " samples") else paste0("the smaller group holds ", smallest_n, " samples"), ". MaAsLin 3 is a parametric model with no p-value floor, so it can return very small p-values from very few samples; its authors advise at least 10 observations per category before trusting a significant abundance association.")
+                    flog.warn(smalln_msg)
+                }
+            } else if (volcano_mode == "correlation" && (n_used < 10)){
                 smalln_msg <- paste0("NOTE: only ", n_used, " samples. A correlation coefficient estimated from so few points is extremely unstable, and a single outlier can produce an apparently strong, significant correlation.")
                 flog.warn(smalln_msg)
             }
@@ -1186,7 +1356,9 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
             #unlike drop_features_absent_in_all_samples, because there is no meaningful answer
             #to keep. Note that it also shrinks the multiple-testing denominator.
             zerovar_dropped <- 0
-            if (volcano_mode == "correlation"){
+            #Not under MaAsLin 3: it declines to fit constant features itself, and the engine returns
+            #them as NA rows, which are likewise excluded from the multiple-testing denominator.
+            if ((volcano_mode == "correlation") && !use_maaslin){
                 featsd <- suppressWarnings(apply(countmat_pair, 1, function(x){ stats::sd(as.numeric(x)) }))
                 keepvar <- which(is.finite(featsd) & (featsd > 0))
                 zerovar_dropped <- (nrow(countmat_pair) - length(keepvar))
@@ -1208,7 +1380,20 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
 
             #### Compute the statistics ####
 
-            stattype_here <- if (volcano_mode == "correlation") corr_method else "binary"
+            stattype_here <- if (use_maaslin) "maaslin3" else if (volcano_mode == "correlation") corr_method else "binary"
+            covdf <- NULL
+            maaslin_dir_here <- NULL
+            if (use_maaslin){
+                if (length(adjust_for) > 0){
+                    covdf <- data.frame(row.names = pairsamples)
+                    for (cv in adjust_for){
+                        covdf[[cv]] <- as.character(colData(currobj)[pairsamples, cv])
+                    }
+                }
+                if (!is.null(maaslin_output_dir)){
+                    maaslin_dir_here <- file.path(maaslin_output_dir, gsub("[^A-Za-z0-9_.-]+", "_", paste(analysisname, compareby, subsetname, pairname, sep = "_")))
+                }
+            }
 
             #Rank tests on zero-inflated abundance data emit one "cannot compute exact p-value
             #with ties" warning PER FEATURE. Left alone that is hundreds of warnings for a single
@@ -1216,7 +1401,7 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
             tie_warnings <- 0
             matstats <- tryCatch({
                 withCallingHandlers({
-                    calculate_matrix_stats(countmatrix = countmat_pair, uselog = FALSE, statsonlog = statsonlog, stattype = stattype_here, classesdf = classesdf, invertbinaryorder = invertbinaryorder, numthreads = numthreads, fun_for_l2fc = fun_for_l2fc)
+                    calculate_matrix_stats(countmatrix = countmat_pair, uselog = FALSE, statsonlog = statsonlog, stattype = stattype_here, classesdf = classesdf, invertbinaryorder = invertbinaryorder, numthreads = numthreads, fun_for_l2fc = fun_for_l2fc, covariatesdf = covdf, compareby_label = compareby, phenolabels = metadata(obj)$phenolabels, depth = depth_vec, maaslin_model = maaslin_model, maaslin_args = maaslin_args, maaslin_output_dir = maaslin_dir_here, maaslin_compareby_type = if (volcano_mode == "correlation") "continuous" else "categorical", class_to_ignore = class_to_ignore)
                 }, warning = function(w){
                     if (grepl("exact p-value|ties|standard deviation is zero", conditionMessage(w))){
                         tie_warnings <<- (tie_warnings + 1)
@@ -1237,15 +1422,44 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
                 errmsg <- if (inherits(matstats, "error")) conditionMessage(matstats) else "the statistics routine returned nothing usable"
                 thisreason <- paste0("The statistics could not be computed for ", where_label, ": ", errmsg)
                 scope_msg <- if (volcano_mode == "correlation") paste0("The correlation used ", n_used, " sample(s), over ", nrow(countmat_pair), " features.") else paste0("Groups were ", n1, " x \"", thispair[1], "\" and ", n2, " x \"", thispair[2], "\", over ", nrow(countmat_pair), " features.")
-                scope_advice <- if (volcano_mode == "correlation") "This usually means degenerate data. Constant features are already removed in correlation mode, so suspect the comparison variable itself: check that it really varies across these samples." else "This usually means degenerate data, such as a feature which is constant or missing across every sample. Try relaxing the filters, or set drop_features_absent_in_all_samples = TRUE."
+                scope_advice <- if (use_maaslin) "MaAsLin 3 could not fit this comparison; the reason is given above. Common causes are a covariate in adjust_for that is constant or collinear with the comparison within this subset, too few samples for the number of model terms, or a pairing variable that does not group samples." else if (volcano_mode == "correlation") "This usually means degenerate data. Constant features are already removed in correlation mode, so suspect the comparison variable itself: check that it really varies across these samples." else "This usually means degenerate data, such as a feature which is constant or missing across every sample. Try relaxing the filters, or set drop_features_absent_in_all_samples = TRUE."
                 report_refusal(headline = paste0("NO VOLCANO PLOT FOR ", toupper(where_label)), reasons = c(thisreason, scope_msg), advice = scope_advice)
                 nothing_was_drawn_reasons <- c(nothing_was_drawn_reasons, thisreason)
                 next
             }
 
+            #What MaAsLin 3 actually fitted. The engine may have left out samples carrying a missing
+            #value in a covariate or the pairing variable, so the sizes it reports supersede ours.
+            maaslin_info <- NULL
+            maaslin_drop_msg <- NULL
+            if (use_maaslin){
+                maaslin_info <- attr(matstats, "maaslin3_info")
+                #Not carried into returnstats: the per-feature columns are already there, and the
+                #attribute (which holds MaAsLin 3's full results) would survive on some object types
+                #and not others. run_maaslin3 returns the full results for anyone who wants them.
+                attr(matstats, "maaslin3_info") <- NULL
+                #The engine leaves out a random effect that would model nothing (every sample its own
+                #group), so the title must not claim one.
+                if (!is.null(maaslin_info) && (length(maaslin_info$random_effects) < 1)){
+                    paired_in_use <- FALSE
+                }
+                if (!is.null(maaslin_info) && (maaslin_info$n_samples_dropped > 0)){
+                    pairsamples <- maaslin_info$samples
+                    n_used <- maaslin_info$n_samples
+                    if ((volcano_mode != "correlation") && !is.null(maaslin_info$group_sizes)){
+                        n1 <- unname(maaslin_info$group_sizes[discretenames[1]])
+                        n2 <- unname(maaslin_info$group_sizes[discretenames[2]])
+                    }
+                    maaslin_drop_msg <- paste0("NOTE: ", maaslin_info$n_samples_dropped, " sample(s) were left out of the MaAsLin 3 model because they carry a missing value in a covariate or in the pairing variable.")
+                }
+            }
+
             #Restore the user-facing class labels on the directionality column
             if (numeric_class_labels && ("Class_where_increased" %in% colnames(matstats))){
                 matstats$Class_where_increased <- sub("^JAMSclass_", "", matstats$Class_where_increased)
+            }
+            if (numeric_class_labels && ("Maaslin_reference" %in% colnames(matstats))){
+                matstats$Maaslin_reference <- sub("^JAMSclass_", "", matstats$Maaslin_reference)
             }
 
             #### A centred log-ratio is already a log-ratio, so a *ratio* of CLR values is not ####
@@ -1272,7 +1486,7 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
             #From here on everything is shared. In correlation mode the coefficient takes the
             #place the fold change occupies in binary mode, so the plotting code below needs
             #no further knowledge of which test produced it.
-            if (volcano_mode == "correlation"){
+            if ((volcano_mode == "correlation") && !use_maaslin){
                 if (!("correl" %in% colnames(matstats))){
                     thisreason <- paste0("The ", corr_method, " test returned no correlation coefficient for ", where_label, ".")
                     report_refusal(headline = paste0("NO VOLCANO PLOT FOR ", toupper(where_label)), reasons = thisreason, advice = "This should not happen; check that compareby really is numeric for these samples.")
@@ -1303,7 +1517,7 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
 
             #Name and bank immediately. The verdict columns are added, and this entry
             #overwritten, further down if the comparison turns out to be plottable.
-            stattitle <- paste(analysisname, paste(if (volcano_mode == "correlation") toupper(substr(corr_method, 1, 4)) else "MWW", compareby, sep = "_"), subsetname, pairname, sep = "_")
+            stattitle <- paste(analysisname, paste(if (use_maaslin) "MAASLIN3" else if (volcano_mode == "correlation") toupper(substr(corr_method, 1, 4)) else "MWW", compareby, sep = "_"), subsetname, pairname, sep = "_")
             if (stattitle %in% names(svec)){
                 stattitle <- paste(stattitle, length(svec), sep = "_")
             }
@@ -1359,7 +1573,7 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
             #the full range back.
             finite_l2fc <- vdf$l2fc[is.finite(vdf$l2fc)]
             n_inf_x <- sum(!is.finite(vdf$l2fc))
-            if (volcano_mode == "correlation"){
+            if ((volcano_mode == "correlation") && !use_maaslin){
                 #A correlation coefficient lives in [-1, 1] by construction, so fixing the axis
                 #there makes every correlation volcano directly comparable with every other,
                 #and no point can ever need capping. cap_l2fc_at has nothing to do here.
@@ -1416,8 +1630,8 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
             if (volcano_mode == "correlation"){
                 up_class <- paste0("increasing ", compareby)
                 down_class <- paste0("decreasing ", compareby)
-                lvl_up <- paste0("Positively correlated with ", compareby)
-                lvl_dn <- paste0("Negatively correlated with ", compareby)
+                lvl_up <- paste0(if (use_maaslin) "Positively associated with " else "Positively correlated with ", compareby)
+                lvl_dn <- paste0(if (use_maaslin) "Negatively associated with " else "Negatively correlated with ", compareby)
             } else {
                 #Matches plot_relabund_heatmap: positive l2fc means increased in binary_directionality.
                 up_class <- display_names[1:2][c(!invertbinaryorder, invertbinaryorder)]
@@ -1428,6 +1642,14 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
             eff_thresh <- max(effect_threshold, .Machine$double.eps)
 
             vdf$Significant <- (vdf$pplot <= pval_threshold)
+            #Under MaAsLin 3, a fit MaAsLin 3 itself left out of its FDR correction (maaslin_fit_flagged) is
+            #never called significant, whatever its raw p-value: it is drawn grey, and is not labelled.
+            vdf$Flagged <- FALSE
+            if ("maaslin_fit_flagged" %in% colnames(matstats)){
+                vdf$Flagged <- as.logical(matstats[vdf$Feature, "maaslin_fit_flagged"])
+                vdf$Flagged[is.na(vdf$Flagged)] <- FALSE
+                vdf$Significant[vdf$Flagged] <- FALSE
+            }
             lvl_ns <- "Not significant"
             statusvec <- rep(lvl_ns, nrow(vdf))
             statusvec[which(vdf$Significant & (vdf$l2fc >= eff_thresh))] <- lvl_up
@@ -1442,9 +1664,9 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
             #Record the verdict on the banked stats, so that returnstats gives back exactly what was drawn.
             #Volcano_status carries the human-readable label used in the legend; Volcano_direction
             #carries the plain Up / Down / NS token, which is what you want for subsetting.
-            #Features whose statistic came back NA were tested, and did count towards the
-            #multiple-testing correction, but could not be placed on the plot. They are marked
-            #"Not plotted" rather than being conflated with features that were never tested.
+            #Features whose statistic came back NA were handed to the test but yielded no p-value
+            #(they are excluded from the multiple-testing denominator since 2026-11-19), and so
+            #cannot be placed on the plot. They are marked "Not plotted" rather than vanishing.
             matstatsbank$neglog10_plotted_pval <- -log10(matstatsbank[[sigmeas]])
             matstatsbank$Volcano_status <- "Not plotted"
             matstatsbank$Volcano_direction <- "Not plotted"
@@ -1508,7 +1730,7 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
             if (label_features){
                 eff_lab_thresh <- max(label_effect_threshold, .Machine$double.eps)
                 hl_idx <- which(vdf$Feature %in% highlight_here)
-                cand <- which((vdf$pplot <= label_pval_threshold) & (abs(vdf$l2fc) >= eff_lab_thresh))
+                cand <- which((vdf$pplot <= label_pval_threshold) & (abs(vdf$l2fc) >= eff_lab_thresh) & !vdf$Flagged)
                 #Highlighted features are labelled unconditionally, so they must not eat into the cap
                 cand <- setdiff(cand, hl_idx)
                 #Rank by how far out into the corners of the volcano a feature sits
@@ -1557,7 +1779,24 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
                 maintit <- paste(addtit, maintit, sep = "\n")
             }
 
-            if (volcano_mode == "correlation"){
+            if (use_maaslin){
+                mver <- if (!is.null(maaslin_info)) paste0(" v", maaslin_info$maaslin3_version) else ""
+                if (volcano_mode == "correlation"){
+                    stattit <- paste0("MaAsLin 3", mver, ", ", maaslin_model, " model | slope against ", compareby, " | n = ", n_used, " samples")
+                } else {
+                    stattit <- paste0("MaAsLin 3", mver, ", ", maaslin_model, " model | ", compareby, ": ", thispair[1], " (n = ", n1, ") vs ", thispair[2], " (n = ", n2, ")")
+                }
+                if (paired_in_use){
+                    stattit <- paste0(stattit, " | random intercept per ", wilcox_paired_by)
+                }
+                if (!is.null(maaslin_info)){
+                    model_txt <- maaslin_info$model_formula
+                    if (!is.null(wilcox_paired_by)){
+                        model_txt <- gsub("pairing variable (wilcox_paired_by)", wilcox_paired_by, model_txt, fixed = TRUE)
+                    }
+                    stattit <- paste0(stattit, "\nModel: ", model_txt)
+                }
+            } else if (volcano_mode == "correlation"){
                 stattit <- paste0("Two-sided ", if (corr_method == "spearman") "Spearman rank" else "Pearson", " correlation of each feature against ", compareby, " | n = ", n_used, " samples")
             } else {
                 stattit <- paste0("Mann-Whitney-Wilcoxon U-test | ", compareby, ": ", thispair[1], " (n = ", n1, ") vs ", thispair[2], " (n = ", n2, ")")
@@ -1566,12 +1805,21 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
                 }
             }
             nsampmsg <- paste0("Number of samples in comparison = ", length(pairsamples))
-            #n_tested, not nrow(vdf), is the denominator p.adjust actually used: features whose
-            #statistic came back NA were counted by the correction but cannot be plotted.
-            ffeatmsg <- paste0("Number of features assessed = ", n_tested, if (nrow(vdf) != n_tested) paste0(" (", nrow(vdf), " plottable)") else "")
+            #n_tested is every feature handed to the test. The multiple-testing denominator is the
+            #number that actually yielded a p-value (adjust_pvalues in calculate_matrix_stats.R),
+            #which is reported separately whenever the two differ.
+            n_in_correction <- sum(!is.na(matstats$pval))
+            ffeat_extra <- character(0)
+            if (n_in_correction != n_tested){
+                ffeat_extra <- c(ffeat_extra, paste0(n_in_correction, " yielded a p-value and form the FDR denominator"))
+            }
+            if (nrow(vdf) != n_in_correction){
+                ffeat_extra <- c(ffeat_extra, paste0(nrow(vdf), " plottable"))
+            }
+            ffeatmsg <- paste0("Number of features assessed = ", n_tested, if (length(ffeat_extra) > 0) paste0(" (", paste0(ffeat_extra, collapse = "; "), ")") else "")
             sigrule <- paste0("Significance: ", sigmeas_pretty, " <= ", pval_threshold, " AND absolute ", effect_axis_name, " >= ", round(effect_threshold, 2))
             if (volcano_mode == "correlation"){
-                binary_directionality_msg <- paste0("A positive ", effect_axis_name, " means the feature becomes more abundant as ", compareby, " increases")
+                binary_directionality_msg <- paste0("A positive ", effect_axis_name, " means the feature becomes ", if (use_maaslin && (maaslin_model == "prevalence")) "more often present" else "more abundant", " as ", compareby, " increases")
             } else {
                 binary_directionality_msg <- paste0("Positive ", effect_size_name, " means increased in ", up_class)
             }
@@ -1593,6 +1841,18 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
             }
             if (!is.null(smalln_msg)){
                 submsgs <- c(submsgs, smalln_msg)
+            }
+            if (!is.null(maaslin_drop_msg)){
+                submsgs <- c(submsgs, maaslin_drop_msg)
+            }
+            if (!is.null(maaslin_info)){
+                if (isTRUE(maaslin_info$median_comparison_abundance) && (maaslin_model != "prevalence")){
+                    submsgs <- c(submsgs, paste0("Abundance coefficients were tested against their across-feature median", if (length(maaslin_info$median_null_abundance) == 1) paste0(" (", signif(maaslin_info$median_null_abundance, 3), ")") else "", " rather than zero (MaAsLin 3's compositionality correction); they are drawn unshifted."))
+                }
+                if (maaslin_info$n_features_with_fit_warning > 0){
+                    submsgs <- c(submsgs, paste0("NOTE: ", maaslin_info$n_features_with_fit_warning, " feature(s) have a fit MaAsLin 3 flagged (warning or error) and left out of its own FDR correction. As in MaAsLin 3, they are excluded from the FDR correction here too and are drawn grey whatever their raw p-value (", sum(vdf$Flagged), " of them on this plot); see maaslin_fit_flagged and the error columns of returnstats."))
+                }
+                submsgs <- c(submsgs, "Adjusted p-values are Benjamini-Hochberg over this comparison's features only (JAMS); MaAsLin 3's own q-values, corrected over every term and model it fitted, are in qval_maaslin.")
             }
             if (!is.null(ties_msg)){
                 submsgs <- c(submsgs, ties_msg)
@@ -1621,10 +1881,12 @@ plot_volcano <- function(ExpObj = NULL, glomby = NULL, compareby = NULL, classes
             if (colour_source != "fixed JAMS defaults"){
                 submsgs <- c(submsgs, paste0("Point colours are ", colour_source, "."))
             }
-            subtit <- paste0(submsgs, collapse = "\n")
+            #Long notes ran off the right edge of the page (seen on MaAsLin 3 volcanoes, which carry more of
+            #them). Each line is wrapped on its own; existing line breaks are kept as they are.
+            subtit <- paste0(unlist(lapply(unlist(strsplit(submsgs, "\n", fixed = TRUE)), function(l){ if (nchar(l) > 200) strwrap(l, width = 200) else l })), collapse = "\n")
 
             if (volcano_mode == "correlation"){
-                xlab_txt <- paste0(effect_axis_name, " against ", compareby, "\n<--  falls as ", compareby, " rises          rises as ", compareby, " rises  -->")
+                xlab_txt <- paste0(effect_axis_name, if (use_maaslin) "" else paste0(" against ", compareby), "\n<--  falls as ", compareby, " rises          rises as ", compareby, " rises  -->")
             } else {
                 xlab_txt <- effect_axis_name
                 if (identical(effect_axis_name, "log2 fold change")){

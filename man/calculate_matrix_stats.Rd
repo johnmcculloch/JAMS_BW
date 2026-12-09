@@ -2,7 +2,7 @@
 % Please edit documentation in R/calculate_matrix_stats.R
 \name{calculate_matrix_stats}
 \alias{calculate_matrix_stats}
-\title{calculate_matrix_stats(countmatrix = NULL, uselog = NULL, statsonlog = TRUE, stattype = NULL, classesdf = NULL, invertbinaryorder = FALSE, fun_for_l2fc = "geom_mean", threshPA = 0, numthreads = 1, nperm = 10000, paired = FALSE)}
+\title{calculate_matrix_stats(countmatrix = NULL, uselog = NULL, statsonlog = TRUE, stattype = NULL, classesdf = NULL, invertbinaryorder = FALSE, fun_for_l2fc = "geom_mean", threshPA = 0, numthreads = 1, nperm = 10000, paired = FALSE, covariatesdf = NULL, compareby_label = NULL, phenolabels = NULL, depth = NULL, maaslin_model = "abundance", maaslin_args = list(), maaslin_output_dir = NULL, maaslin_compareby_type = "auto", class_to_ignore = "N_A")}
 \usage{
 calculate_matrix_stats(
   countmatrix = NULL,
@@ -15,10 +15,59 @@ calculate_matrix_stats(
   threshPA = 0,
   numthreads = 1,
   nperm = 10000,
-  paired = FALSE
+  paired = FALSE,
+  covariatesdf = NULL,
+  compareby_label = NULL,
+  phenolabels = NULL,
+  depth = NULL,
+  maaslin_model = "abundance",
+  maaslin_args = list(),
+  maaslin_output_dir = NULL,
+  maaslin_compareby_type = "auto",
+  class_to_ignore = "N_A"
 )
 }
+\arguments{
+\item{countmatrix}{Numeric matrix, features as rows and samples as columns.}
+
+\item{uselog}{Logical. Whether countmatrix is in log2(x + 1) space.}
+
+\item{statsonlog}{Logical. If uselog is TRUE and statsonlog is FALSE, the matrix is transformed back from log2 before testing.}
+
+\item{stattype}{One of "variance", "auto", "PA", "binary", "anova", "permanova", "spearman", "pearson" or "maaslin3". "auto" chooses variance (no classesdf), ANOVA (more than two classes, or a continuous variable) or the Mann-Whitney-Wilcoxon test (two classes). "maaslin3" hands the comparison to MaAsLin 3 (see maaslin3_matrix_stats) and requires the optional Bioconductor package maaslin3.}
+
+\item{classesdf}{Data frame from make_classes_df, with columns Sample and cl, and optionally wilcox_pairs (whose presence requests a paired test, or, under stattype "maaslin3", a random intercept per pair).}
+
+\item{invertbinaryorder}{Logical. By default a positive l2fc means the feature is higher in the alphabetically first class. TRUE reverses this.}
+
+\item{fun_for_l2fc}{Either "geom_mean" (geometric mean of value + 1) or the name of a function used to summarise each group for the log2 fold change.}
+
+\item{threshPA}{Value at or above which a feature is considered present, for stattype "PA". Default is 0, meaning any value above zero.}
+
+\item{numthreads}{Number of threads, used by the PERMANOVA test and passed to MaAsLin 3 where the installed version accepts it.}
+
+\item{nperm}{Number of permutations for the PERMANOVA test.}
+
+\item{paired}{Unused. Retained so that existing calls do not break; pairing is requested through a wilcox_pairs column in classesdf.}
+
+\item{covariatesdf}{stattype "maaslin3" only. Optional data frame, rownames being sample names, whose columns are added to the model as fixed-effect covariates. Must not contain columns called cl or wilcox_pairs.}
+
+\item{compareby_label}{stattype "maaslin3" only. The name of the comparison variable, used in log messages and in the full MaAsLin 3 results instead of "cl".}
+
+\item{phenolabels}{stattype "maaslin3" only. Optional phenolabels table (metadata(SEobj)$phenolabels) used to honour declared variable types when deciding whether a covariate is continuous.}
+
+\item{depth}{stattype "maaslin3" only. Optional numeric vector of sequencing depth named by sample. If given, log10(depth) is added to the model as a covariate.}
+
+\item{maaslin_model}{stattype "maaslin3" only. Which MaAsLin 3 model supplies the pval column: "abundance" (default), "prevalence", or "joint".}
+
+\item{maaslin_args}{stattype "maaslin3" only. Named list of further arguments for maaslin3::maaslin3(). Arguments that would filter features, or that JAMS sets itself, are refused with a warning.}
+
+\item{maaslin_output_dir}{stattype "maaslin3" only. If NULL (default), MaAsLin 3 writes to a temporary folder which is deleted afterwards. Otherwise its output files are kept in this folder.}
+
+\item{maaslin_compareby_type}{stattype "maaslin3" only. "auto" (default) decides whether the comparison variable is continuous by the usual JAMS rule (readable as numbers and more than two distinct values); "categorical" or "continuous" force it, which callers that have already decided (plot_volcano) use.}
+
+\item{class_to_ignore}{stattype "maaslin3" only. Values treated as missing in the comparison variable and covariates. Default is "N_A".}
+}
 \description{
-Returns a data frame with the statistics for a feature count matrix ordered by highest variance or lowest Mann-Whitney-Wilcoxon test between binary categories.
-This function is used internally by the JAMS plotting functions, plot_Ordination, plot_relabund_heatmap, plot_correlation_heatmap and plot_relabund_features.
+Returns a data frame with the statistics for a feature count matrix, one row per feature, ordered by highest variance or by ascending p-value. Every row of countmatrix comes back, carrying NA statistics where no test was possible; such rows are excluded from the multiple-testing denominator. Used internally by plot_relabund_heatmap, plot_relabund_features, plot_volcano and plot_correlation_heatmap.
 }

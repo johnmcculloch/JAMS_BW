@@ -33,11 +33,12 @@ This guide walks through how to explore, filter, and plot your data **after** JA
 10. [Ordination plots](#10-ordination-plots)
 11. [Relative abundance heatmaps](#11-relative-abundance-heatmaps)
 12. [Volcano plots](#12-volcano-plots)
-13. [Alpha diversity](#13-alpha-diversity)
-14. [Putting it together with `compare_within_subsets`](#14-putting-it-together-with-compare_within_subsets)
-15. [Worked examples on the MR50 dataset](#15-worked-examples-on-the-mr50-dataset)
-16. [Troubleshooting](#16-troubleshooting)
-17. [Quick reference](#17-quick-reference)
+13. [Multivariable statistics with MaAsLin 3](#13-multivariable-statistics-with-maaslin-3)
+14. [Alpha diversity](#14-alpha-diversity)
+15. [Putting it together with `compare_within_subsets`](#15-putting-it-together-with-compare_within_subsets)
+16. [Worked examples on the MR50 dataset](#16-worked-examples-on-the-mr50-dataset)
+17. [Troubleshooting](#17-troubleshooting)
+18. [Quick reference](#18-quick-reference)
 
 ---
 
@@ -51,6 +52,7 @@ This guide walks through how to explore, filter, and plot your data **after** JA
   library(JAMS)
   install_biocon_deps()   # installs dada2, ComplexHeatmap, genefilter, SummarizedExperiment, ...
   ```
+- **Optional: MaAsLin 3** (`BiocManager::install("maaslin3")`, R 4.4 or later), only if you want multivariable statistics with covariates or repeated measures; `JAMSinstaller` installs it with its default profiles. See [§13](#13-multivariable-statistics-with-maaslin-3).
 - The **JAMSbeta output** for your project. This is either the `.RData` workspace image written into the JAMSbeta output folder, or the saved `..._Expvec_list_of_SummarizedExperiment_objects.rds` object, or both.
 
 ### Loading the package
@@ -133,7 +135,7 @@ Because `expvec_MR50` already carries this metadata in its `colData`, you can us
 
 > **Note on the example object.** `expvec_MR50` still contains the deprecated `Contig_LKT` space so that older material keeps working. As with any project, ignore it and use `ConsolidatedGenomeBin` (see [§5](#5-analysis-spaces-taxonomic-and-functional)).
 
-Fully worked, copy-pasteable analyses on this dataset are collected in [§15](#15-worked-examples-on-the-mr50-dataset). If you are new to JAMS, read [§3](#3-getting-oriented-the-key-objects)–[§14](#14-putting-it-together-with-compare_within_subsets) first, then run §15 to see it all in action.
+Fully worked, copy-pasteable analyses on this dataset are collected in [§16](#16-worked-examples-on-the-mr50-dataset). If you are new to JAMS, read [§3](#3-getting-oriented-the-key-objects)–[§15](#15-putting-it-together-with-compare_within_subsets) first, then run §16 to see it all in action.
 
 ---
 
@@ -847,6 +849,10 @@ dev.off()
 - **`ignoreunclassified`** (default `TRUE`) — hide the fully-unclassified/unannotated feature from display (statistics still account for it, so p-values do not change).
 - **`no_underscores`** — strip underscores from taxonomic names for readability.
 
+### MaAsLin 3 instead of the default tests
+
+Add `stats_method = "maaslin3"` to a comparative or PA heatmap to rank and annotate it with MaAsLin 3 statistics, optionally adjusted for covariates (`adjust_for`), sequencing depth and repeated measures. See [§13](#13-multivariable-statistics-with-maaslin-3).
+
 ### How to read the heatmap
 
 - **Rows** are features (taxa or functions); **columns** are samples.
@@ -935,7 +941,8 @@ The commonest way to get a baffling, uniformly grey volcano is to have asked for
 
 - **Group sizes.** A two-sided Mann–Whitney–Wilcoxon U-test on n1 vs n2 samples cannot return a p-value below `2 / choose(n1 + n2, n1)`, however perfect the separation. That is 0.333 for 2 vs 2, 0.1 for 3 vs 3, and 0.029 for 4 vs 4 — so **four samples per group is the smallest comparison that can reach p < 0.05 at all**. In correlation mode the same arithmetic applies with `2 / n!`: 0.083 at n = 4 and 0.017 at n = 5, so **five samples is the floor there**, and below ten the plot carries a note that a coefficient from so few points is very unstable. (Pearson has no such floor — a perfect line through three points gives an arbitrarily small p — so only the sample-count guard and the note apply to it.) If your `pval_threshold` lies below that floor, the comparison is refused with a page showing the arithmetic and naming the group size you would need. Set `refuse_if_underpowered = FALSE` to draw it anyway and read it purely as a picture of effect sizes. The paired test (`wilcox_paired_by`) has its own, higher floor of `2 / 2^n`, and that is the one used when pairing actually succeeds.
 - **Small `samplesToKeep` / `featuresToKeep`.** Both are checked up front against what is really in the object, and a vector that matches nothing, or too little to compare, produces an explanatory page rather than an error that would kill the rest of your PDF. Restricting `featuresToKeep` also shrinks the multiple-testing denominator, which changes every FDR-adjusted p-value; the plot says so on its face.
-- **A continuous `compareby`.** Refused, exactly as in `plot_Ordination`, unless you pass `dichotomize_continuous_compareby_threshold` (a number, `"median"`, or any function returning one number) to split it into High/Low — or `FALSE` to treat numerically-coded groups as categories. The threshold is computed once, before subsetting, so High and Low mean the same thing on every page.
+- **A continuous `compareby`.** Switches to correlation mode (above), unless you pass `dichotomize_continuous_compareby_threshold` (a number, `"median"`, or any function returning one number) to split it into High/Low — or `FALSE` to treat numerically-coded groups as categories. The threshold is computed once, before subsetting, so High and Low mean the same thing on every page.
+- **Under `stats_method = "maaslin3"`** none of the p-value floors above apply, because MaAsLin 3 is a parametric model; see [§13](#13-multivariable-statistics-with-maaslin-3).
 - **Too few features, or degenerate statistics.** Fewer than `min_features_for_volcano` surviving features, or a statistics routine that falls over, both produce a page naming the filters in force.
 
 ### Most-used arguments
@@ -958,9 +965,266 @@ The commonest way to get a baffling, uniformly grey volcano is to have asked for
 
 A volcano in which nothing is coloured is still drawn by default, with a note giving the closest p-value and the largest effect seen — the absence of a signal is a result. Set `plot_when_nothing_significant = FALSE` if you would rather have a text page instead.
 
+### MaAsLin 3 instead of Mann–Whitney
+
+Add `stats_method = "maaslin3"` to any volcano call to have MaAsLin 3 do the statistics on exactly the same features and samples. That makes covariates (`adjust_for`), sequencing depth and repeated measures (`wilcox_paired_by` as a random intercept) available. Everything about it is in [§13](#13-multivariable-statistics-with-maaslin-3).
+
 ---
 
-## 13. Alpha diversity
+## 13. Multivariable statistics with MaAsLin 3
+
+> A standalone, more detailed companion to this section is in **`MAASLIN3_WITH_JAMS.md`** (in the JAMS2 folder). It covers which metadata benefit from MaAsLin 3, what to check in your metadata before running it, every argument per function, and the pitfalls of combining MaAsLin 3 with `subsetby` and `compare_within_subsets`.
+
+The statistics behind the comparative plots are deliberately simple and assumption-light: Mann–Whitney–Wilcoxon between two groups, Spearman against a continuous variable, Fisher for presence/absence. What they cannot do is **adjust**. Two things come up in almost every real cohort:
+
+- **Covariates.** Is the effect of treatment still there once you account for age, sex, batch, timepoint, or simply how deeply each sample was sequenced?
+- **Repeated measures.** The same mouse or patient sampled several times is not several independent samples, and treating it as such inflates significance.
+
+JAMS can hand any comparison to **MaAsLin 3** (Nickols, Nearing et al., Huttenhower lab; the successor of MaAsLin 2), a multivariable regression framework widely used in microbiome work. For every feature MaAsLin 3 fits **two models**:
+
+- an **abundance** model: a linear model of log2 relative abundance, *in the samples where the feature is present*;
+- a **prevalence** model: a logistic model of whether the feature is present at all.
+
+Both can carry covariates and random effects. It can be used two ways:
+
+- **`plot_volcano(..., stats_method = "maaslin3")`**, **`plot_relabund_heatmap(...)`** or **`plot_relabund_features(...)`** with the same argument gives the same figure as usual, with MaAsLin 3 doing the statistics.
+- **`run_maaslin3()`** is the full model, for when you want the numbers rather than a figure.
+
+### Installing it
+
+MaAsLin 3 is an **optional** dependency, distributed through Bioconductor, and needs **R 4.4 or later**. `JAMSinstaller` installs it with the default `beta` (laptops) and `full` (clusters) profiles. By hand:
+
+```r
+BiocManager::install("maaslin3")
+```
+
+If it is missing, `plot_volcano(stats_method = "maaslin3")` writes a page saying so instead of failing, while `plot_relabund_heatmap`, `plot_relabund_features` and `run_maaslin3()` stop with the install command. Nothing else in JAMS needs it.
+
+### What JAMS does for you
+
+Running MaAsLin 3 by hand on JAMS data has several traps. JAMS deals with all of them, so a MaAsLin 3 result means the same thing as the rest of your analysis:
+
+- **Filtration is JAMS's, and only JAMS's.** Features are filtered by `applyfilters` / `featcutoff` / `GenomeCompletenessCutoff` through `filter_experiment`, exactly as for every other plot. MaAsLin 3's own filters (`min_prevalence` and friends) are always switched off.
+  - A feature MaAsLin 3 still declines to fit (for instance one that is constant in the samples compared) is kept, with NA statistics, and left out of the FDR correction.
+  - Filtering arguments passed through `maaslin_args` are refused with a warning naming them.
+- **The abundances are JAMS's.** MaAsLin 3 is given BaseCounts over the total bases sequenced, the same denominator as every PPM in JAMS, but **unrounded**, with `normalization = "NONE"` and `transform = "LOG"`.
+  - The PPM assay is rounded to whole PPM, which would turn real low-abundance signal into zeros. The prevalence model would then read those zeros as absences.
+- **The direction is JAMS's.** For two classes, a **positive effect means higher in the alphabetically first class**, exactly as for the Mann–Whitney log2 fold change. `invertbinaryorder = TRUE` flips it.
+  - Internally the alphabetically second class is MaAsLin 3's reference. The `Maaslin_reference` column names it.
+- **Adjusted p-values are JAMS's.** `padj_fdr` and the other `padj_` columns are Benjamini–Hochberg over *this comparison's* features only, with untestable features left out of the denominator.
+  - MaAsLin 3's own q-value, corrected over every term and both models it fitted, covariates included, is kept as `qval_maaslin`, so you can reconcile with a standalone MaAsLin 3 run.
+- **Sequencing depth is adjusted for by default.** log10 of `metadata(SEobj)$TotalBasesSequenced` is added to every model, as the MaAsLin 3 authors recommend, because deeper sequencing detects more taxa and would otherwise confound the prevalence model.
+  - For JAMS16 amplicon objects that number is reads rather than bases, which serves the same purpose.
+  - Switch it off with `adjust_for_sequencing_depth = FALSE`.
+- **Samples with a missing covariate are dropped before fitting, and counted on the plot.** MaAsLin 3 would otherwise drop them silently, leaving the group sizes JAMS reports wrong.
+- **Names survive.** Feature, sample, variable and class names are replaced by plain codes before MaAsLin 3 sees them and restored afterwards. Functional `Accession-Description` names, hyphens, spaces and brackets are all safe.
+- **Fits MaAsLin 3 does not trust are handled as MaAsLin 3 handles them.** MaAsLin 3 records fitting problems in its error column, for example a mixed model that failed to converge, or too few samples per random-effect group for the logistic model. It leaves those p-values out of its own FDR correction, so they get no q-value. JAMS does the same:
+  - the feature keeps its raw `pval` and every MaAsLin 3 column, so nothing is hidden;
+  - its `padj_*` values are NA, and it is not counted in the multiple-testing denominator;
+  - the logical column `maaslin_fit_flagged` marks it, and the reason is in `error_abundance` / `error_prevalence`;
+  - it is sorted after every unflagged feature, so it cannot head a top-N heatmap or feature plot;
+  - the plots never call it significant: grey on a volcano whatever its raw p-value, never selected by `showonlypbelow`, and its feature-plot subtitle prints MaAsLin 3's warning.
+
+  This rule exists only under `stats_method = "maaslin3"`. The default tests (Mann–Whitney–Wilcoxon, ANOVA, Spearman/Pearson, Fisher) have no model fit that can fail, so nothing is ever flagged there and their adjusted p-values are computed exactly as before.
+
+  Notes that MaAsLin 3 writes in the error column on fits it *does* keep in its correction (for example `warn_prevalence`'s note that a prevalence association may only reflect an abundance one) do not flag a feature. The log reports both counts.
+
+  Why: a fit MaAsLin 3 itself does not trust can return absurdly small p-values. On MR50, a mixed model over 20 samples returned p = 1.7e-19. Ranked first and counted in the correction, such a p-value would lead a heatmap and pass FDR.
+- **Results are reproducible.** MaAsLin 3's compositionality correction (below) draws random numbers, so without a seed its abundance p-values shift slightly from run to run.
+  - JAMS sets a seed (2138) immediately before every MaAsLin 3 call and restores your own random state afterwards.
+  - `maaslin_args = list(seed = 123)` changes it; `list(seed = NULL)` switches seeding off.
+- **Variable types follow the JAMS rule.** A covariate is continuous if it reads as numbers, has more than two distinct values, and `phenolabels` does not say otherwise. Anything else is categorical, with the alphabetically first class as reference.
+
+These were checked on MR50 against `maaslin3::maaslin3()` called directly on the same matrix. Coefficients and p-values agree exactly, for both models, with and without the depth covariate and with a random intercept.
+
+### In a volcano
+
+```r
+pdf("Volcano_MaAsLin3.pdf", paper = "a4r")
+plot_volcano(
+    ExpObj        = expvec$ConsolidatedGenomeBin,
+    glomby        = "Species",
+    compareby     = "Treatment",
+    stats_method  = "maaslin3",
+    adjust_for    = c("Sex", "Batch"),      # fixed-effect covariates (optional)
+    wilcox_paired_by = "Subject",           # becomes a random intercept per subject (optional)
+    applyfilters  = "auto"
+)
+dev.off()
+```
+
+Everything about the figure is as described in [§12](#12-volcano-plots): thresholds, labels, colours, subsetting, pairwise pages for 3+ classes, refusal pages, `returnstats`. The differences are these:
+
+| | Default (`stats_method = "JAMS"`) | `stats_method = "maaslin3"` |
+|---|---|---|
+| 2 classes | Mann–Whitney, X = log2 fold change of geometric means | abundance model, X = MaAsLin 3 coefficient (log2 fold change of abundance *where present*), same sign convention |
+| continuous `compareby` | Spearman/Pearson, X = coefficient in [−1, 1] | "association mode": X = slope per unit of the variable |
+| `wilcox_paired_by` | paired signed-rank test; needs exactly one sample per class per subject | random intercept per subject; **any** repeated-measures layout, also with a continuous `compareby` |
+| covariates | not possible | `adjust_for`, plus sequencing depth by default |
+| power floor (`refuse_if_underpowered`) | refuses comparisons that cannot reach `pval_threshold` | does not apply (no floor); a note appears when a group has fewer than 10 samples |
+| `normalization = "clr"`, `assay_for_matrix = "GeneCounts"` | allowed | refused: MaAsLin 3 needs zeros to mean absent |
+| `returnstats` names | `..._MWW_...`, `..._SPEA_...` | `..._MAASLIN3_...` |
+
+The arguments that only apply under MaAsLin 3:
+
+- **`adjust_for`** — metadata variables entered as fixed-effect covariates.
+- **`adjust_for_sequencing_depth`** (default `TRUE`).
+- **`maaslin_model`** — which model's p-value is plotted:
+  - `"abundance"` (default);
+  - `"prevalence"`: presence/absence, X axis in log-odds;
+  - `"joint"`: MaAsLin 3's combined p-value, drawn against the abundance coefficient.
+  - All three are always in `returnstats`.
+- **`maaslin_args`** — a named list passed to `maaslin3::maaslin3()`, for example `list(median_comparison_abundance = FALSE)`, plus the JAMS-level `seed`.
+- **`maaslin_output_dir`** — keep MaAsLin 3's own output files, one sub-folder per comparison, together with key files mapping its codes back to your names. By default they go to a temporary folder that is deleted.
+
+Under the default statistics these are ignored, with a warning naming them.
+
+In association mode (continuous `compareby`) the effect size is a slope per unit, per year, per mg/dl and so on, for which no default threshold makes sense. So features are coloured on the p-value alone unless you pass `l2fc_threshold` explicitly, for example `l2fc_threshold = 0.05` for 0.05 log2 units per day.
+
+With three or more classes, each pairwise page is its own MaAsLin 3 model, fitted on the samples of those two classes only. Covariates and random effects are therefore estimated from that pair's samples, not from the whole cohort. For one model over all classes, use the heatmap (MaAsLin 3's group test) or `run_maaslin3()`.
+
+### In a heatmap
+
+`plot_relabund_heatmap` takes the same arguments (`stats_method`, `adjust_for`, `adjust_for_sequencing_depth`, `maaslin_model`, `maaslin_args`, `maaslin_output_dir`) for comparative and PA heatmaps:
+
+```r
+pdf("Heatmap_MaAsLin3.pdf", paper = "a4r")
+plot_relabund_heatmap(
+    ExpObj        = expvec$ConsolidatedGenomeBin,
+    glomby        = "Species",
+    compareby     = "Treatment",
+    stats_method  = "maaslin3",
+    adjust_for    = "Batch",
+    showonlypbelow = 0.05,
+    adj_pval_for_threshold = TRUE
+)
+dev.off()
+```
+
+The heatmap is ranked, filtered and annotated exactly as usual. What changes is which statistics feed it:
+
+| `compareby` / `hmtype` | Default statistics | Under `stats_method = "maaslin3"` |
+|---|---|---|
+| 2 classes, comparative | Mann–Whitney, log2 fold change of geometric means | abundance model; the Log2FC column shows the MaAsLin 3 coefficient (headed "MaAsLin 3 coefficient"), same sign convention |
+| 3+ classes, comparative | ANOVA | MaAsLin 3 group test: one p-value per feature, no coefficient |
+| continuous, comparative | ANOVA (a linear regression on untransformed PPM) | slope per unit of the variable; `minl2fc` / `maxl2fc` are stood down unless you pass them explicitly |
+| `hmtype = "PA"` | Fisher's exact test, odds ratio | prevalence model (unless `maaslin_model` says otherwise); `threshPA` is passed on as MaAsLin 3's `zero_threshold` |
+
+If MaAsLin 3 cannot fit a subset (for example 2 vs 2 samples plus the depth covariate leaves too few degrees of freedom), that subset gets a page in the PDF saying why, and the other subsets carry on.
+
+Several things carry over unchanged from the default path:
+
+- `minl2fc`, `maxl2fc`, `showonlypbelow` and `adj_pval_for_threshold` work as usual, on the MaAsLin 3 coefficient and on the JAMS-adjusted p-values. The one exception: when the coefficient is not a log2 fold change of abundance (a continuous `compareby`, or `maaslin_model = "prevalence"` or `"joint"`), the *default* `minl2fc` is stood down; a value you pass explicitly is honoured.
+- `wilcox_paired_by` becomes a random intercept, as in the volcano.
+- `returnstats` names become `..._MAASLIN3_...`, and each table carries every MaAsLin 3 column (see below).
+- `compare_within_subsets` passes it through: `heatmap_args = list(stats_method = "maaslin3")`.
+
+An exploratory heatmap ranks by variance and has nothing to test, so `stats_method` is ignored there, with a warning.
+
+### In feature plots
+
+`plot_relabund_features` takes the same six arguments. The plots are drawn from the same data as always. What changes is the statistics in each panel's subtitle:
+
+- **The test:** two classes use the abundance model, three or more the group test, and a numeric `compareby` a slope, drawn as a scatter plot as before.
+- **What the subtitle shows:** the MaAsLin 3 p-value, the FDR-adjusted p-value, MaAsLin 3's own q-value, the model, and the coefficient with what a positive value means.
+- **No Wilcoxon brackets.** ggpubr's pairwise brackets are always Wilcoxon, so under MaAsLin 3 they would show a different test's p-values next to the MaAsLin 3 ones. They are left off.
+- **No straight-line fit on the scatter plot** for a numeric `compareby`. That line is a plain linear fit to raw PPM, zeros included, and it can slope the opposite way to the MaAsLin 3 coefficient (log2 abundance where present) printed above it.
+- **`aggregatefeatures = TRUE`** tests the summed feature on its own. With a single feature there is no across-feature median, so MaAsLin 3's median comparison is switched off automatically and the log says so.
+- **The default `minl2fc` is set aside** for a slope and for `maaslin_model = "prevalence"` or `"joint"`, as in the heatmap; an explicit value is honoured.
+- **`wilcox_paired_by` becomes a random intercept,** as in the volcano and heatmap.
+- **Flagged fits** are ordered after every unflagged feature, are never selected by `showonlypbelow`, and their subtitle says "MaAsLin 3 fit warning; excluded from the FDR correction…" with MaAsLin 3's message. A note on a fit MaAsLin 3 kept is shown as "MaAsLin 3 note: …".
+- **A subset MaAsLin 3 cannot fit** is logged and skipped; the other subsets are still plotted.
+
+```r
+pdf("Features_MaAsLin3.pdf", paper = "a4r")
+plot_relabund_features(
+    ExpObj        = expvec$ConsolidatedGenomeBin,
+    glomby        = "Species",
+    compareby     = "Treatment",
+    stats_method  = "maaslin3",
+    adjust_for    = "Batch",
+    ntop          = 10
+)
+dev.off()
+```
+
+### Subsets: `subsetby` and `compare_within_subsets`
+
+With `subsetby` (and in `compare_within_subsets`), **each subset is a separate MaAsLin 3 model**, fitted only on that subset's samples. Four consequences matter in practice:
+
+- **Repeated measures can disappear.** Subsetting by timepoint leaves one sample per mouse in each subset, so a random intercept for the mouse has nothing to model. JAMS drops it with a warning ("every sample has its own value of …"), and the comparison becomes cross-sectional. To use the repeated structure, subset by something constant within subjects (the treatment arm) and compare along time within it. Alternatively, don't subset at all: fit the whole cohort with `adjust_for = "Timepoint"` and the subject as a random intercept.
+- **A covariate can become constant.** `adjust_for` the subsetting variable, or anything nested in it, is constant within each subset. JAMS leaves it out of that subset's model with a warning.
+- **Small subsets.** Each subset needs enough samples for every model term (JAMS refuses fewer than 2 residual degrees of freedom), and MaAsLin 3 has no p-value floor. The MaAsLin 3 authors advise at least 10 samples per class. A subset that cannot be fitted gets a page in the PDF (heatmap, volcano) or a log line (feature plots), and the others carry on.
+- **Each subset is its own FDR family and its own median comparison,** exactly as for the default tests. Feature sets differ by function: the heatmap, the volcano and `compare_within_subsets` hold one feature set fixed across subsets, whereas `plot_relabund_features` filters within each subset.
+
+Choose between the two approaches by the question. "Is the effect different within each level of X?" calls for `subsetby = X`: separate models, no pooling. "What is the effect, accounting for X?" calls for `adjust_for = X`: one model, more power. `MAASLIN3_WITH_JAMS.md` goes through these cases in detail.
+
+### The full model: `run_maaslin3()`
+
+```r
+res <- run_maaslin3(
+    ExpObj         = expvec$ConsolidatedGenomeBin,
+    glomby         = "Species",
+    compareby      = "Treatment",
+    adjust_for     = c("Sex", "Timepoint"),
+    random_effects = "Subject",
+    samplesToKeep  = mysamples,
+    applyfilters   = "auto"
+)
+head(res$matstats)   # one row per feature, JAMS layout, sorted by p-value
+head(res$results)    # MaAsLin 3's own long table: every term, both models, JAMS names restored
+res$info             # model formula, samples and group sizes used, settings, MaAsLin 3 version, seed
+```
+
+`run_maaslin3()` shares its vocabulary with the plotting functions. It takes:
+
+- `glomby`, `samplesToKeep`, `featuresToKeep`, `only_allow_CSBs`;
+- `applyfilters`, `featcutoff`, `GenomeCompletenessCutoff`, `PPM_normalize_to_bases_sequenced`;
+- `class_to_ignore`, `invertbinaryorder`, `dichotomize_continuous_compareby_threshold`;
+- `random_effects`, a general vector of random intercepts. `wilcox_paired_by` is accepted as an alias.
+
+A `compareby` with **three or more classes** is tested as a whole with MaAsLin 3's group test, an ANOVA-like test giving one p-value per feature and no coefficient. A continuous `compareby` is a slope unless you dichotomise it.
+
+### Reading the statistics
+
+In `returnstats` (from `plot_volcano`) or `res$matstats` (from `run_maaslin3`), the columns the plots use mean what they always do:
+
+- **`pval`** comes from the model chosen with `maaslin_model`.
+- **`l2fc`** is the MaAsLin 3 coefficient, sign-corrected to the JAMS convention.
+- **`Class_where_increased`** names the class the feature is higher in.
+
+MaAsLin 3's own output for the comparison variable sits alongside:
+
+| Column(s) | Meaning |
+|---|---|
+| `coef_abundance`, `stderr_abundance`, `pval_abundance`, `qval_abundance_maaslin` | the abundance model, with MaAsLin 3's own sign (relative to `Maaslin_reference`) |
+| `coef_prevalence`, … `pval_prevalence`, `qval_prevalence_maaslin` | the prevalence model (coefficient in log-odds) |
+| `pval_joint`, `qval_joint_maaslin` | the joint abundance-or-prevalence p-value |
+| `null_hypothesis_abundance` | what the abundance coefficient was tested against (see median comparison below) |
+| `error_abundance`, `error_prevalence` | MaAsLin 3's fitting warnings for that feature; check any association of interest that carries one |
+| `maaslin_fit_flagged` | `TRUE` when MaAsLin 3 left this feature out of its own FDR correction because of a fitting warning or error. Its `pval` is kept but its `padj_*` values are NA, and the JAMS plots never call it significant |
+| `N`, `N_not_zero` | samples in the model, and how many had the feature |
+| `l2fc_geommean` | the familiar JAMS geometric-mean log2 fold change, for reference |
+| `qval_maaslin` | MaAsLin 3's q-value for the reported model |
+
+### Things to know before you trust a result
+
+- **A two-group MaAsLin 3 model with no covariates is close to a t-test on log abundance.** It will not find dramatically more than Mann–Whitney; on MR50 the two broadly agree. Its value is in what you *add*: covariates, depth, repeated measures, or the separate prevalence model.
+- **There is no p-value floor.** A parametric model will return p = 10⁻⁶ from three samples per group. The MaAsLin 3 authors advise at least **10 observations per category** before trusting a significant abundance association, and the volcano carries a note when a group is smaller.
+- **The median comparison.** By default (`median_comparison_abundance = TRUE`) abundance coefficients are tested against the *median* coefficient across all features, not against zero. This is MaAsLin 3's correction for compositionality: when one taxon blooms, all the others shrink in relative terms.
+  - The coefficients drawn are not shifted, so a dot can sit right of the threshold line and still be non-significant. The subtitle states the median used.
+  - This needs many features, most of them unchanged. Below 20 features JAMS switches it off and says so.
+  - Override with `maaslin_args = list(median_comparison_abundance = TRUE)` or `FALSE`.
+- **Between-subject comparisons with repeated measures.** A treatment fixed per mouse, with each mouse sampled two or three times, is a hard design for the logistic prevalence model's random intercept. MaAsLin 3 notes this in `error_prevalence` for most features.
+  - JAMS deliberately does **not** set `small_random_effects = TRUE` here, because that would make the prevalence model collinear with the treatment, and it warns.
+  - The MaAsLin 3 authors' advice for this design is to average or subset to one sample per subject.
+  - When the comparison varies *within* subjects (before vs after), JAMS sets `small_random_effects = TRUE` automatically, which is their recommendation for that case.
+- **The prevalence model's coefficient is a change in log-odds**, not a fold change. `l2fc_threshold = 1` there means one unit of log-odds.
+- **A tiny p-value with an NA adjusted p-value is a flagged fit**, not a bug. Look at `maaslin_fit_flagged` and the `error_*` columns. Such features are deliberately kept out of the FDR correction and never coloured or selected as significant, as described above. If many features are flagged, the model is probably asking too much of the data. Typical causes are a random effect with only one or two samples per group, or more covariates than the samples can support. Simplify the model before reading anything into the rest.
+
+---
+
+## 14. Alpha diversity
 
 `plot_alpha_diversity` answers **"is within-sample richness/evenness different between groups?"** It computes standard diversity measures per sample and compares them across groups with box plots and tests.
 
@@ -1000,7 +1264,7 @@ Each box summarises the distribution of a diversity measure within a group; the 
 
 ---
 
-## 14. Putting it together with `compare_within_subsets`
+## 15. Putting it together with `compare_within_subsets`
 
 Once the individual functions make sense, `compare_within_subsets` lets you run the **whole standard trio — ordination, heatmap, alpha diversity — for one analysis space, organised subset by subset, in a single call.** For each subset tier it emits, in order:
 
@@ -1109,19 +1373,23 @@ dev.off()
 - **`ordination_highlight_subset_in_context`** turns on the in-context highlighting described in [§10](#10-ordination-plots): the ordination is computed on all (retained) samples and each subset is highlighted against the faded cohort, with PERMANOVA/centroids on the highlighted samples only.
 - **`split_heatmap_columns_by_compareby`** (default `TRUE`) automatically sets the heatmap's `splitcolsby` to your `compareby`.
 - **`return_stats`** — if `TRUE`, the function invisibly returns a collected list of the heatmap and alpha stats per subset (plots still go to the device).
+- **MaAsLin 3 for the heatmaps:** pass `heatmap_args = list(stats_method = "maaslin3")`, plus any of `adjust_for`, `wilcox_paired_by`, `maaslin_model`, `maaslin_args` in the same list. Ordination and alpha diversity are not affected. Three things follow:
+  - Because the comparator pins the global feature set as `featuresToKeep`, the heatmap stands down `minl2fc` / `maxl2fc` in every subset, just as it does under the default tests.
+  - Each subset's heatmap is a separate MaAsLin 3 model on that subset's samples only, with the consequences described in [§13](#13-multivariable-statistics-with-maaslin-3) (repeated measures within a subset, covariates constant within a subset, small subsets).
+  - A continuous `compareby` combined with subsetting is passed to the subset selector, whose normality check can error on very small or constant subsets. Dichotomise it, or use `plot_volcano`, which avoids this.
 
 ### Typical workflow
 
 1. Clean the curated metadata with `enforce_JAMS_style_metadata()`, swap it in and rebuild `ctable` ([§4](#4-metadata-pheno-ctable-and-replacing-metadata-safely)).
 2. Drop deprecated spaces (`expvec$Contig_LKT <- NULL`) ([§5](#5-analysis-spaces-taxonomic-and-functional)).
 3. Titrate to pick filters ([§8](#8-choosing-taxonomic-filters-with-titrate_feature_counts)); store them in a list.
-4. Explore with individual functions to sanity-check arguments ([§10](#10-ordination-plots)–[§13](#13-alpha-diversity)).
+4. Explore with individual functions to sanity-check arguments ([§10](#10-ordination-plots)–[§14](#14-alpha-diversity)).
 5. Run `compare_within_subsets` to produce the full comparison PDF(s), once with `only_allow_CSBs = FALSE` and once `TRUE` if strain-level confidence matters. Optionally drop known outlier samples or noise features up front with `samplesToKeep` / `featuresToKeep` (post-glom names).
 6. Save the workspace (`IO_jams_workspace_image(...)`) so the state is reproducible.
 
 ---
 
-## 15. Worked examples on the MR50 dataset
+## 16. Worked examples on the MR50 dataset
 
 Everything below runs on the bundled example data with no metadata setup — load it and go. Each block is self-contained (opens its own PDF), so you can run them one at a time, inspect the figure, and keep the ones you want for the tutorial. The MR50 effects are large, so these make clear teaching figures.
 
@@ -1276,6 +1544,41 @@ dev.off()
 
 To compare the top and bottom halves of that same variable as two groups instead, add `dichotomize_continuous_compareby_threshold = "median"` and you are back in binary mode with a log2 fold change on the X axis.
 
+### Example 3d — G1 vs G2 again, with MaAsLin 3: adjusting for time and for the mouse
+
+MR50 samples every mouse repeatedly, and the treatment is fixed per mouse. Pooling Day 5 and Day 15 doubles the samples, but the two samples from one mouse are not independent. MaAsLin 3 handles both problems at once: a random intercept per mouse, and Timepoint as a covariate. Sequencing depth is adjusted for by default.
+
+```r
+pdf("MR50_03d_volcano_MaAsLin3_G1_vs_G2_days5and15.pdf", paper = "a4r")
+plot_volcano(
+    ExpObj    = SE,
+    glomby    = "Species",
+    samplesToKeep = rownames(subset(pheno_MR50,
+                    Timepoint %in% c("Day_05", "Day_15") & Group %in% c("G1", "G2"))),
+    compareby = "Treatment",
+    stats_method     = "maaslin3",
+    wilcox_paired_by = "Mouse_number",      # random intercept per mouse
+    adjust_for       = "Timepoint",         # fixed-effect covariate
+    featcutoff = fc, GenomeCompletenessCutoff = gcc,
+    max_features_to_label = 25,
+    no_underscores = TRUE
+)
+dev.off()
+
+# The same model as numbers, with MaAsLin 3's full output alongside
+res <- run_maaslin3(ExpObj = SE, glomby = "Species", compareby = "Treatment",
+                    samplesToKeep = rownames(subset(pheno_MR50,
+                        Timepoint %in% c("Day_05", "Day_15") & Group %in% c("G1", "G2"))),
+                    random_effects = "Mouse_number", adjust_for = "Timepoint",
+                    featcutoff = fc, GenomeCompletenessCutoff = gcc)
+res$info$model_formula      # "~ Treatment + Timepoint + log10(sequencing depth) + (1 | Mouse_number)"
+head(res$matstats[ , c("pval", "padj_fdr", "l2fc", "Class_where_increased", "pval_prevalence")])
+```
+
+The log will warn that Treatment is constant within every mouse. Each mouse sits in one arm, so the random intercept in the prevalence model has only two samples per mouse to work with, and `error_prevalence` will say so for most features. That is expected for this design. Rely on the abundance model, or follow the MaAsLin 3 authors' advice and average to one sample per mouse.
+
+A within-mouse comparison has no such problem. For vancomycin mice, Day 0 against Day 15, add `wilcox_paired_by = "Mouse_number"`. The default paired signed-rank test refuses (5 pairs cannot get below p = 0.0625), whereas MaAsLin 3 fits a random intercept per mouse.
+
 ### Example 4 — Exploratory heatmap across the whole experiment
 
 No hypothesis — just show the most variable species across all samples, split by group, annotated with timepoint. Good for a "big picture" opening figure.
@@ -1405,7 +1708,7 @@ Two nice variations for the tutorial:
 
 ---
 
-## 16. Troubleshooting
+## 17. Troubleshooting
 
 **"It says my object only has `Contig_LKT` / I get odd taxonomic results."**
 You are probably on a deprecated space. Use `ConsolidatedGenomeBin` and drop the rest: `expvec$Contig_LKT <- NULL`. See [§5](#5-analysis-spaces-taxonomic-and-functional).
@@ -1465,7 +1768,7 @@ No grid cell removed features while staying above the depth rail. Look at the `d
 By design. `"auto"` filters only the five lowest ranks (LKT/native, Species, Genus, Family, Order); above that there are too few features for a data-driven threshold to be removing noise rather than clades. Pass `featcutoff` explicitly if you want one anyway, or raise `max_ranks_to_filter`.
 
 **Alpha diversity looks implausibly high / groups all look the same.**
-You almost certainly ran it too loosely. Never use `featcutoff = c(0,0)` or `applyfilters = NULL` for diversity; unfiltered noise inflates richness. Use `applyfilters = "auto"` (the default) or a titration-based cutoff. See [§13](#13-alpha-diversity).
+You almost certainly ran it too loosely. Never use `featcutoff = c(0,0)` or `applyfilters = NULL` for diversity; unfiltered noise inflates richness. Use `applyfilters = "auto"` (the default) or a titration-based cutoff. See [§14](#14-alpha-diversity).
 
 **Colours are inconsistent between plots, or random.**
 The object has no `ctable`, or you passed a `cdict` in some calls but not others. Rebuild a colour dictionary with `make_colour_dictionary()` and attach it to every object's metadata (see [§4](#4-metadata-pheno-ctable-and-replacing-metadata-safely)); once `ctable` is in the object's metadata the plotting functions use it automatically. To keep specific classes fixed across studies, pass a `legacy_ctable`. To keep colours consistent across successive re-runs, note that `make_colour_dictionary()` is deterministic (no random palette) unless you set `shuffle = TRUE`.
@@ -1488,12 +1791,30 @@ When you set `glomby`, feature names must be **post-agglomeration** names (e.g. 
 **Relative abundances don't match between two functional plots.**
 Check `PPM_normalize_to_bases_sequenced`. `TRUE` normalises to total sample depth; `FALSE` to in-analysis (coding) depth. For functional objects these differ. Be consistent across a project. See [§7](#7-the-shared-filtering-vocabulary-of-jams-functions).
 
+**"stats_method = \"maaslin3\" was requested, but the maaslin3 package is not installed."**
+MaAsLin 3 is optional. Install it with `BiocManager::install("maaslin3")` (needs R 4.4 or later), or rerun `JAMSinstaller`. See [§13](#13-multivariable-statistics-with-maaslin-3).
+
+**MaAsLin 3 refuses `normalization = "clr"` or `assay_for_matrix = "GeneCounts"`.**
+By design (the volcano and heatmap check for these). MaAsLin 3 applies its own log transform and models presence and absence separately, so it needs relative abundances in which zero means absent. A centred log-ratio has no zeros, and gene counts are not abundances. Leave both at their defaults.
+
+**My MaAsLin 3 p-values differ slightly from a MaAsLin 3 run outside JAMS.**
+MaAsLin 3's median comparison draws random numbers. JAMS seeds it (2138) immediately before each call, so JAMS results are reproducible, but an unseeded or differently seeded external run will differ in the abundance p-values by a few thousandths. Seed the external call identically, and feed it the features in the same order (`res$info$features`), and the numbers match exactly. Coefficients and prevalence p-values never depend on the seed.
+
+**MaAsLin 3 gives fewer significant features than I expected, or a dot right of the line is grey.**
+By default abundance coefficients are tested against the median coefficient across features, not against zero (MaAsLin 3's compositionality correction). The subtitle states the median used. Pass `maaslin_args = list(median_comparison_abundance = FALSE)` to test against zero. Also check `padj_fdr` against `qval_maaslin`: JAMS corrects over this comparison's features only, MaAsLin 3 over every term and both models.
+
+**A feature has a very small p-value under MaAsLin 3, but `padj_fdr` is NA and it is grey on the volcano.**
+MaAsLin 3 flagged its fit (see `error_abundance` / `error_prevalence`) and left it out of its own FDR correction. JAMS mirrors that decision: the raw p-value is kept for you to see, but the feature is not counted, not adjusted, and not called significant. `maaslin_fit_flagged` is `TRUE` for it. See [§13](#13-multivariable-statistics-with-maaslin-3).
+
+**Most features have something in `error_prevalence` under MaAsLin 3.**
+Typically a between-subject comparison with few samples per subject and `wilcox_paired_by` / `random_effects` set: the logistic random-intercept fit is poorly determined, and MaAsLin 3 says so. The log carries a JAMS warning explaining it. See [§13](#13-multivariable-statistics-with-maaslin-3).
+
 **Everything is very slow or runs out of memory on big projects.**
 Taxon-stratified functional objects hold large sparse matrices. Restrict to the analyses you need (fewer spaces), subset samples, agglomerate, and prefer running big comparative sweeps on a machine with more RAM. The example dataset and typical taxonomic work are laptop-friendly.
 
 ---
 
-## 17. Quick reference
+## 18. Quick reference
 
 ### Objects
 
@@ -1522,6 +1843,18 @@ Taxon-stratified functional objects hold large sparse matrices. Restrict to the 
 | `PPM_normalize_to_bases_sequenced` | total-bases (TRUE) vs in-analysis (FALSE) denominator |
 | `class_to_ignore` | drop samples with this token in the comparison variable (default `"N_A"`) |
 
+### MaAsLin 3 arguments (volcano, heatmap, feature plots)
+
+| Argument | Default | Meaning |
+|---|---|---|
+| `stats_method` | `"JAMS"` | `"maaslin3"` hands the statistics to MaAsLin 3 (optional package, R ≥ 4.4) |
+| `adjust_for` | `NULL` | metadata variables added as fixed-effect covariates |
+| `adjust_for_sequencing_depth` | `TRUE` | add log10(`TotalBasesSequenced`) as a covariate |
+| `maaslin_model` | `"abundance"` | which model supplies `pval`: `"abundance"`, `"prevalence"` (default for `hmtype = "PA"`), `"joint"` |
+| `maaslin_args` | `list()` | extra `maaslin3()` arguments, plus JAMS's `seed` (2138); filter/model/normalisation arguments are refused |
+| `maaslin_output_dir` | `NULL` | keep MaAsLin 3's own files (temporary otherwise) |
+| `wilcox_paired_by` | `NULL` | under MaAsLin 3: a random intercept per subject, any layout |
+
 ### The main plots
 
 | Function | Question | Returns | Device? |
@@ -1529,6 +1862,7 @@ Taxon-stratified functional objects hold large sparse matrices. Restrict to the 
 | `plot_Ordination` | different overall? | list of ggplots | you may print/edit |
 | `plot_relabund_heatmap` | which features differ, feature by feature? | stats list (not a plot) | **must** wrap in pdf/dev.off |
 | `plot_volcano` | which features differ (or correlate), all at once? | stats list (not a plot) | **must** wrap in pdf/dev.off |
+| `run_maaslin3` | the same, adjusted for covariates / repeated measures (MaAsLin 3); also `stats_method = "maaslin3"` in the heatmap, volcano and feature plots | list: `matstats`, `results`, `info` | no device |
 | `plot_alpha_diversity` | richness different? | list of ggplots (+stats) | you may print/edit |
 | `compare_within_subsets` | all three, per subset; one fixed global feature set across subsets | invisible stats (optional) | **must** wrap in pdf/dev.off |
 
@@ -1547,4 +1881,5 @@ Taxon-stratified functional objects hold large sparse matrices. Restrict to the 
 - Wrap heatmaps, volcanoes and `compare_within_subsets` in your own `pdf(...)` / `dev.off()`.
 - A volcano needs **4 samples per group** (binary) or **5 samples total** (Spearman correlation) before p < 0.05 is attainable at all; below that `plot_volcano` refuses and shows you the arithmetic.
 - A numeric `compareby` puts `plot_volcano` into correlation mode; use `dichotomize_continuous_compareby_threshold` if you wanted two groups.
+- Need covariates, sequencing depth or repeated measures? `stats_method = "maaslin3"` in `plot_volcano`, `plot_relabund_heatmap` or `plot_relabund_features`, or `run_maaslin3()`. Filtration stays JAMS's; a positive effect still means higher in the alphabetically first class; MaAsLin 3 has no p-value floor, so mind the 10-per-group advice.
 - `compare_within_subsets` computes **one global feature set up front** so panels stay comparable across subsets; use `samplesToKeep` / `featuresToKeep` to drop outliers/noise before that step. `featuresToKeep` uses **post-agglomeration** names (same as the standalone plotting functions) — e.g. species names when `glomby = "Species"`. A wrong namespace or stale list is caught (warns at a high miss rate, errors at a very high one), never plotted silently.

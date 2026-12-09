@@ -56,6 +56,12 @@ plot_relabund_heatmap(
   cdict = NULL,
   maxnumheatmaps = NULL,
   numthreads = 1,
+  stats_method = "JAMS",
+  adjust_for = NULL,
+  adjust_for_sequencing_depth = TRUE,
+  maaslin_model = "abundance",
+  maaslin_args = list(),
+  maaslin_output_dir = NULL,
   statsonlog = FALSE,
   ignoreunclassified = TRUE,
   returnstats = FALSE,
@@ -158,6 +164,18 @@ plot_relabund_heatmap(
 \item{maxnumheatmaps}{Numeric value setting the maximum number of heatmaps to be plot within a comparison. If there is a larger number of features surviving filtration than whatever value is set by max_rows_in_heatmap, multiple heatmaps will be generated untill all features have been plot. When maxnumheatmaps is set to NULL (the default) there is no cap on the number of heatmaps to be generated within a comparison. See also ntop and max_rows_in_heatmap.}
 
 \item{numthreads}{Numeric value setting the number of threads to use for any multi-threaded process within this function. The default is 1.}
+
+\item{stats_method}{String choosing the statistics for comparative and PA heatmaps. "JAMS" (the default) uses the Mann-Whitney-Wilcoxon U-test for two classes, ANOVA for more than two classes or a continuous compareby, and Fisher's exact test for hmtype = "PA". "maaslin3" uses MaAsLin 3 instead (optional Bioconductor package maaslin3, R 4.4 or later), on unrounded relative abundance with MaAsLin 3's own feature filters switched off, so filtration remains exclusively that of applyfilters, featcutoff and GenomeCompletenessCutoff. Two classes are tested with the abundance model, and l2fc becomes the MaAsLin 3 coefficient with the usual JAMS sign (positive means higher in the alphabetically first class); more than two classes use MaAsLin 3's group test (one p-value per feature, no l2fc, as with ANOVA); a continuous compareby is entered as a slope per unit, for which minl2fc and maxl2fc are stood down unless passed explicitly (as they are when maaslin_model is "prevalence" or "joint", whose coefficient is not a log2 fold change of abundance); a subset MaAsLin 3 cannot fit gets an explanatory page and the remaining subsets carry on; hmtype = "PA" uses the prevalence model unless maaslin_model says otherwise, with threshPA passed on as MaAsLin 3's zero_threshold. Cannot be combined with assay_for_matrix = "GeneCounts" or a normalization other than "relabund". Ignored, with a warning, for exploratory heatmaps. A feature whose MaAsLin 3 fit carries a warning or error, and which MaAsLin 3 therefore leaves out of its own FDR correction (no q-value), is treated the same way here: its raw p-value is kept, but it gets NA adjusted p-values and is not counted in the denominator, it is marked in the column maaslin_fit_flagged, and it is never called significant. In the heatmap such features are ranked after every unflagged feature and never selected by showonlypbelow. See run_maaslin3 for how JAMS runs MaAsLin 3.}
+
+\item{adjust_for}{Optional vector of metadata variable names entered as fixed-effect covariates in the MaAsLin 3 model. Only used when stats_method = "maaslin3". A covariate is continuous if its values can be read as numbers, take more than two distinct values and phenolabels does not declare it otherwise. Samples with class_to_ignore in a covariate are dropped up front; samples with a missing value are left out of the model and counted in the log. Default is NULL.}
+
+\item{adjust_for_sequencing_depth}{Requires a logical value. Only used when stats_method = "maaslin3". If TRUE (the default), log10 of metadata(ExpObj)$TotalBasesSequenced is added to the MaAsLin 3 model as a covariate, as the MaAsLin 3 authors recommend (reads rather than bases for JAMS16 amplicon objects).}
+
+\item{maaslin_model}{String naming the MaAsLin 3 model whose p-value ranks and filters the heatmap: "abundance" (the default for comparative heatmaps), "prevalence" (the default for hmtype = "PA"), or "joint". All three are always kept in the statistics returned by returnstats. Only used when stats_method = "maaslin3".}
+
+\item{maaslin_args}{Named list of further arguments for maaslin3::maaslin3(), for example list(median_comparison_abundance = FALSE), plus the JAMS setting seed (default 2138). Arguments that filter features, set the model terms or set the normalization are refused with a warning. Only used when stats_method = "maaslin3". Default is list().}
+
+\item{maaslin_output_dir}{If NULL (the default), MaAsLin 3 writes to a temporary folder which is deleted afterwards. Otherwise its output files for each heatmap's comparison are kept in a sub-folder of this folder. Only used when stats_method = "maaslin3".}
 
 \item{statsonlog}{Requires a logical value. If set to TRUE, sample statistics will be calculated on a log2 transformed relative abundance table. Default is FALSE, meaning statistics (p-values or variance) will be calculated on relative abundance values in PPM. See also hmtype.}
 
