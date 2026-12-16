@@ -1840,7 +1840,8 @@ plot_relabund_heatmap <- function(ExpObj = NULL, glomby = NULL, hmtype = "explor
     } #End subsetby loop
 
     #Redefine stats list as ones only containing data
-    svec <- svec[sapply(svec, function(x){ !(is.null(x)) } )]
+    #svec <- svec[sapply(svec, function(x){ !(is.null(x)) } )]
+    svec <- Filter(Negate(is.null), svec)
 
     if (returnstats == TRUE){
         return(svec)
